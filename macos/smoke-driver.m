@@ -52,6 +52,14 @@ static NSMenu *shown_menu;
 @implementation SmokeDrop
 @end
 
+/*
+ * A menu with Fn+Control+X, as macOS' own Window > Move & Resize has
+ * Fn+Control+F, C, R and arrows (an item of an application's can't
+ * have Fn: AppKit takes it away); 'fn_menu' says it had the key
+ */
+@interface SmokeFnMenu : NSObject <NSMenuDelegate>
+@end
+
 /* (At once: the test may read the file at any time) */
 static void
 write_json(NSString *name, id object)
@@ -63,6 +71,30 @@ write_json(NSString *name, id object)
     rename(tmp.fileSystemRepresentation,
            [dir stringByAppendingPathComponent:name].fileSystemRepresentation);
 }
+
+@implementation SmokeFnMenu
+- (BOOL)menuHasKeyEquivalent:(NSMenu *)menu
+                    forEvent:(NSEvent *)event
+                      target:(id *)target
+                      action:(SEL *)action
+{
+    const NSEventModifierFlags flags =
+        event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if (flags != (NSEventModifierFlagControl | NSEventModifierFlagFunction) ||
+        ![event.charactersIgnoringModifiers isEqualToString:@"x"])
+    {
+        return NO;
+    }
+    *target = self;
+    *action = @selector(performed:);
+    return YES;
+}
+
+- (void)performed:(id)sender
+{
+    write_json(@"fn_menu", @{});
+}
+@end
 
 /* What a sheet has: its labels' texts, its buttons, and its text field (to type in) */
 static void
@@ -845,7 +877,7 @@ titlebar_fullscreen(NSWindow *window)
 }
 
 /*
- * A key is pressed, e.g. "cmd+shift+y", "delete", "escape": an event of
+ * A key is pressed, e.g. "cmd+shift+y", "fn+ctrl+x", "delete", "escape": an event of
  * this application's only (nothing is posted to the system). The key is
  * the one that types the character in the keyboard layout there is.
  * It goes to 'pane' (nil: to the menus only, as without a window), as
@@ -864,7 +896,8 @@ press(NSString *keys, NSView *pane)
         flags |= [parts[i] isEqualToString:@"cmd"] ? kCGEventFlagMaskCommand
             : [parts[i] isEqualToString:@"shift"] ? kCGEventFlagMaskShift
             : [parts[i] isEqualToString:@"ctrl"] ? kCGEventFlagMaskControl
-            : [parts[i] isEqualToString:@"option"] ? kCGEventFlagMaskAlternate : 0;
+            : [parts[i] isEqualToString:@"option"] ? kCGEventFlagMaskAlternate
+            : [parts[i] isEqualToString:@"fn"] ? kCGEventFlagMaskSecondaryFn : 0;
     }
 
     int keycode = [name isEqualToString:@"delete"] ? 51
@@ -1008,6 +1041,17 @@ poll_action(void)
         }
 
         write_json(@"windows", windows);
+        return;
+    }
+
+    /* The menu with Fn+Control+X (SmokeFnMenu) */
+    if ([action isEqualToString:@"fnMenu"]) {
+        static SmokeFnMenu *delegate;
+        delegate = [[SmokeFnMenu alloc] init];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Fn" action:nil keyEquivalent:@""];
+        item.submenu = [[NSMenu alloc] initWithTitle:@"Fn"];
+        item.submenu.delegate = delegate;
+        [NSApp.windowsMenu addItem:item];
         return;
     }
 

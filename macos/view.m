@@ -545,6 +545,16 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
                 return YES;
             }
 
+            /*
+             * Fn+Control is the menu's first too: macOS' window tiling
+             * (Window > Move & Resize: Fn+Control+F, C, R and arrows)
+             */
+            if ((flags & NSEventModifierFlagFunction) &&
+                [NSApp.mainMenu performKeyEquivalent:event])
+            {
+                return YES;
+            }
+
             [self keyDown:event];
             return YES;
         }

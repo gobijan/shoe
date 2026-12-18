@@ -1826,6 +1826,60 @@ class Tests:
         if t.foot.returncode != 0:
             raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
 
+    def test_fn_control(self):
+        """Fn+Control is the menu's first (macOS' window tiling), when it has the key; Control alone is the terminal's"""
+        t = self.Panes(self, 'fn_control')
+        with open(t.script, 'w') as f:
+            f.write("stty raw -echo; printf 'ready '; exec cat -v\n")
+        env = {'SHOE_CONTROL_SOCKET': os.path.join(t.tmp, 'c.sock')}
+        t.start(env=env)
+        chosen = os.path.join(t.tmp, 'fn_menu')
+
+        def text():
+            proc = subprocess.run([self.foot, '@', 'get-text'], env=dict(ENV, **env),
+                                  capture_output=True, text=True)
+            return proc.stdout if proc.returncode == 0 else ''
+
+        def wait(what, check):
+            deadline = time.time() + TIMEOUT
+            while not check():
+                if time.time() > deadline or t.foot.poll() is not None:
+                    raise Failure(f'{what}: the terminal shows {text()!r}, '
+                                  f'the menu {"had" if os.path.exists(chosen) else "did not have"} the key')
+                time.sleep(.1)
+
+        def perform(action):
+            t.perform(action)
+            wait(action, lambda: not os.path.exists(os.path.join(t.tmp, 'action')))
+
+        out = ''
+        try:
+            wait('the program', lambda: 'ready' in text())
+            perform('key')
+            perform('fnMenu')
+
+            # Control+X: the terminal's, though the menu has Fn+Control+X
+            perform('press ctrl+x')
+            wait('Control+X', lambda: '^X' in text())
+            if os.path.exists(chosen):
+                raise Failure('Control+X: the menu had it')
+
+            # Fn+Control+X: the menu's, and not the terminal's
+            perform('press fn+ctrl+x')
+            wait('Fn+Control+X', lambda: os.path.exists(chosen))
+
+            # Fn+Control+Y: the menu hasn't it, so it's the terminal's
+            perform('press fn+ctrl+y')
+            wait('Fn+Control+Y', lambda: '^X^Y' in text())
+            if text().strip() != 'ready ^X^Y':
+                raise Failure(f'the terminal had other keys too: {text()!r}')
+        finally:
+            t.foot.kill()
+            out, _ = t.foot.communicate()
+
+        if 'nobody\'s key' in out:
+            raise Failure(f'a key nobody handled:\n{out}')
+
     def test_shortcuts(self):
         """foot.ini's [macos-shortcuts]: a menu item has the key given there, and no other has it; foot > Change a Shortcut… writes it"""
         t = self.Panes(self, 'shortcuts')
