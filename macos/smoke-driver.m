@@ -440,6 +440,199 @@ palette_edit_test(void)
     });
 }
 
+static NSArray<NSNumber *> *
+all_panes_bg_rgb(NSView *splits)
+{
+    NSMutableArray<NSNumber *> *bgs = [NSMutableArray array];
+    for (NSView *view in splits.subviews) {
+        if ([NSStringFromClass([view class]) isEqualToString:@"FootView"] &&
+            view.layer != nil && view.layer.backgroundColor != NULL)
+        {
+            NSColor *c = [[NSColor colorWithCGColor:view.layer.backgroundColor]
+                colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            if (c != nil) {
+                const NSInteger rgb = ((NSInteger)llround(c.redComponent * 255.0) << 16) |
+                                      ((NSInteger)llround(c.greenComponent * 255.0) << 8) |
+                                      (NSInteger)llround(c.blueComponent * 255.0);
+                [bgs addObject:@(rgb)];
+            } else {
+                [bgs addObject:@(-1)];
+            }
+        }
+    }
+    return bgs;
+}
+
+static NSInteger
+pane_bg_rgb(NSView *splits)
+{
+    NSArray<NSNumber *> *bgs = all_panes_bg_rgb(splits);
+    return bgs.count > 0 ? bgs[0].integerValue : -1;
+}
+
+static NSWindow *
+visible_palette_panel(void)
+{
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible &&
+            [NSStringFromClass([window class]) isEqualToString:@"FootPalettePanel"])
+        {
+            return window;
+        }
+    }
+    return nil;
+}
+
+static NSTableView *
+palette_table(NSWindow *panel)
+{
+    NSScrollView *scroll = (NSScrollView *)find_subview_of_class(panel.contentView, [NSScrollView class]);
+    if (scroll != nil && [scroll.documentView isKindOfClass:[NSTableView class]])
+        return (NSTableView *)scroll.documentView;
+    return nil;
+}
+
+static void
+set_palette_query(NSWindow *panel, NSTextField *field, NSString *query)
+{
+    [panel makeFirstResponder:field];
+    field.stringValue = query;
+    [field.delegate controlTextDidChange:
+        [NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
+}
+
+static void
+theme_picker_test(NSView *splits)
+{
+    NSArray<NSNumber *> *initial_bgs = all_panes_bg_rgb(splits);
+
+    /* 1. Direct entry via showThemePicker: no flash on open without saved theme */
+    [NSApp tryToPerform:NSSelectorFromString(@"showThemePicker:") with:nil];
+    NSWindow *panel = visible_palette_panel();
+    if (panel == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"no FootPalettePanel"});
+        return;
+    }
+
+    NSTextField *field = (NSTextField *)find_subview_of_class(panel.contentView, [NSTextField class]);
+    if (field == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"no field"});
+        return;
+    }
+
+    NSArray<NSNumber *> *bgs_on_open = all_panes_bg_rgb(splits);
+
+    /* 2. Preview "nord" updates all panes; no-match query reverts all panes */
+    set_palette_query(panel, field, @"nord");
+    NSArray<NSNumber *> *nord_preview_bgs = all_panes_bg_rgb(splits);
+
+    set_palette_query(panel, field, @"zzzzno_such_theme");
+    const BOOL open_on_empty = (visible_palette_panel() != nil);
+    NSArray<NSNumber *> *bgs_on_empty = all_panes_bg_rgb(splits);
+
+    /* 3. Escape closes and reverts all panes */
+    NSTextView *editor = (NSTextView *)panel.firstResponder;
+    [field.delegate control:field textView:editor doCommandBySelector:@selector(cancelOperation:)];
+    const BOOL closed_after_cancel = (visible_palette_panel() == nil);
+    NSArray<NSNumber *> *bgs_after_cancel = all_panes_bg_rgb(splits);
+
+    /* 4. Cmd+Shift+P toggle closes Theme sub-list and reverts all panes */
+    [NSApp tryToPerform:NSSelectorFromString(@"showThemePicker:") with:nil];
+    panel = visible_palette_panel();
+    field = panel != nil
+        ? (NSTextField *)find_subview_of_class(panel.contentView, [NSTextField class]) : nil;
+    if (panel == nil || field == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"reopen failed"});
+        return;
+    }
+    set_palette_query(panel, field, @"nord");
+    [NSApp tryToPerform:NSSelectorFromString(@"showCommandPalette:") with:nil];
+    const BOOL closed_after_toggle = (visible_palette_panel() == nil);
+    NSArray<NSNumber *> *bgs_after_toggle = all_panes_bg_rgb(splits);
+
+    /* 5. In-place drill-down from normal Command Palette ("select theme") */
+    [NSApp tryToPerform:NSSelectorFromString(@"showCommandPalette:") with:nil];
+    panel = visible_palette_panel();
+    field = panel != nil
+        ? (NSTextField *)find_subview_of_class(panel.contentView, [NSTextField class]) : nil;
+    if (panel == nil || field == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"palette open failed"});
+        return;
+    }
+    set_palette_query(panel, field, @"select theme");
+    editor = (NSTextView *)panel.firstResponder;
+    [field.delegate control:field textView:editor doCommandBySelector:@selector(insertNewline:)];
+
+    const BOOL drilled_down = (visible_palette_panel() != nil);
+    if (!drilled_down) {
+        write_json(@"theme_picker_test", @{@"error": @"drill-down closed palette"});
+        return;
+    }
+
+    /* 6. Multi-word search ("night tokyo") matches tokyo-night; confirm "nord" */
+    set_palette_query(panel, field, @"night tokyo");
+    NSTableView *table = palette_table(panel);
+    const BOOL multi_word_matched = (table != nil && table.numberOfRows > 0);
+
+    set_palette_query(panel, field, @"nord");
+    editor = (NSTextView *)panel.firstResponder;
+    [field.delegate control:field textView:editor doCommandBySelector:@selector(insertNewline:)];
+
+    const BOOL closed_after_confirm = (visible_palette_panel() == nil);
+    NSArray<NSNumber *> *bgs_after_confirm = all_panes_bg_rgb(splits);
+
+    /* 7. External config reload during preview closes picker and keeps saved theme */
+    [NSApp tryToPerform:NSSelectorFromString(@"showThemePicker:") with:nil];
+    panel = visible_palette_panel();
+    field = panel != nil
+        ? (NSTextField *)find_subview_of_class(panel.contentView, [NSTextField class]) : nil;
+    if (panel == nil || field == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"reload test open failed"});
+        return;
+    }
+    set_palette_query(panel, field, @"catppuccin-latte");
+    const NSInteger latte_preview_bg = pane_bg_rgb(splits);
+    [NSApp tryToPerform:NSSelectorFromString(@"reloadConfiguration:") with:nil];
+    const BOOL closed_after_reload = (visible_palette_panel() == nil);
+    NSArray<NSNumber *> *bgs_after_reload = all_panes_bg_rgb(splits);
+
+    /* 8. Dual theme ("gruvbox") preview matches committed colors */
+    [NSApp tryToPerform:NSSelectorFromString(@"showThemePicker:") with:nil];
+    panel = visible_palette_panel();
+    field = panel != nil
+        ? (NSTextField *)find_subview_of_class(panel.contentView, [NSTextField class]) : nil;
+    if (panel == nil || field == nil) {
+        write_json(@"theme_picker_test", @{@"error": @"gruvbox open failed"});
+        return;
+    }
+    set_palette_query(panel, field, @"gruvbox");
+    const NSInteger gruvbox_preview_bg = pane_bg_rgb(splits);
+    editor = (NSTextView *)panel.firstResponder;
+    [field.delegate control:field textView:editor doCommandBySelector:@selector(insertNewline:)];
+    const NSInteger gruvbox_commit_bg = pane_bg_rgb(splits);
+
+    write_json(@"theme_picker_test", @{
+        @"initialBgs": initial_bgs,
+        @"bgsOnOpen": bgs_on_open,
+        @"nordPreviewBgs": nord_preview_bgs,
+        @"openOnEmpty": @(open_on_empty),
+        @"bgsOnEmpty": bgs_on_empty,
+        @"closedAfterCancel": @(closed_after_cancel),
+        @"bgsAfterCancel": bgs_after_cancel,
+        @"closedAfterToggle": @(closed_after_toggle),
+        @"bgsAfterToggle": bgs_after_toggle,
+        @"drilledDown": @(drilled_down),
+        @"multiWordMatched": @(multi_word_matched),
+        @"closedAfterConfirm": @(closed_after_confirm),
+        @"bgsAfterConfirm": bgs_after_confirm,
+        @"lattePreviewBg": @(latte_preview_bg),
+        @"closedAfterReload": @(closed_after_reload),
+        @"bgsAfterReload": bgs_after_reload,
+        @"gruvboxPreviewBg": @(gruvbox_preview_bg),
+        @"gruvboxCommitBg": @(gruvbox_commit_bg),
+    });
+}
+
 static NSWindow *
 visible_switcher_panel(void)
 {
@@ -1196,6 +1389,11 @@ poll_action(void)
 
     if ([action isEqualToString:@"paletteEditTest"]) {
         palette_edit_test();
+        return;
+    }
+
+    if ([action isEqualToString:@"themePickerTest"]) {
+        theme_picker_test(splits);
         return;
     }
 

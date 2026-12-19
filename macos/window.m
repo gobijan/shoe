@@ -777,6 +777,7 @@ wayl_win_destroy(struct wl_window *win)
         return;
 
     struct terminal *term = win->term;
+    themes_preview_forget_term(term);
 
     /*
      * Drop input focus (Wayland: the compositor's leave events). The

@@ -265,6 +265,149 @@ palette_run(FootCommand *command)
     [NSApp sendAction:command.item.action to:command.target from:command.item];
 }
 
+@interface FootThemeEntry : NSObject
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSString *kindLabel;
+@property (nonatomic, copy) NSString *searchKind;
+@property (nonatomic) NSColor *bg;
+@property (nonatomic) NSColor *fg;
+@property (nonatomic) NSColor *accent1;
+@property (nonatomic) NSColor *accent2;
+@end
+
+@implementation FootThemeEntry
+@end
+
+static NSColor *
+theme_color_from_hex(NSString *hex, NSColor *fallback)
+{
+    if (hex.length != 6)
+        return fallback;
+    unsigned int rgb = 0;
+    NSScanner *scanner = [NSScanner scannerWithString:hex];
+    if (![scanner scanHexInt:&rgb])
+        return fallback;
+    return [NSColor colorWithSRGBRed:((rgb >> 16) & 0xff) / 255.0
+                               green:((rgb >> 8) & 0xff) / 255.0
+                                blue:(rgb & 0xff) / 255.0
+                               alpha:1.0];
+}
+
+static BOOL
+theme_color_is_light(NSColor *color)
+{
+    NSColor *srgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (srgb == nil)
+        return NO;
+    return (0.299 * srgb.redComponent + 0.587 * srgb.greenComponent +
+            0.114 * srgb.blueComponent) > 0.5;
+}
+
+@interface FootThemeSwatchPill : NSView
+@property (nonatomic) NSColor *bg;
+@property (nonatomic) NSArray<NSColor *> *dots;
+@end
+
+@implementation FootThemeSwatchPill
+
+- (instancetype)initWithFrame:(NSRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self == nil)
+        return nil;
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.widthAnchor constraintEqualToConstant:32.0],
+        [self.heightAnchor constraintEqualToConstant:16.0],
+    ]];
+    return self;
+}
+
+- (void)setBg:(NSColor *)bg
+{
+    _bg = bg;
+    self.needsDisplay = YES;
+}
+
+- (void)setDots:(NSArray<NSColor *> *)dots
+{
+    _dots = dots;
+    self.needsDisplay = YES;
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    (void)dirtyRect;
+    NSRect bounds = NSInsetRect(self.bounds, 0.25, 0.25);
+    NSBezierPath *pill = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:5.0 yRadius:5.0];
+    NSColor *bg = self.bg != nil ? self.bg : NSColor.blackColor;
+    [bg setFill];
+    [pill fill];
+
+    NSColor *rim = theme_color_is_light(bg)
+        ? [NSColor.blackColor colorWithAlphaComponent:0.18]
+        : [NSColor.whiteColor colorWithAlphaComponent:0.18];
+    [rim setStroke];
+    pill.lineWidth = 0.5;
+    [pill stroke];
+
+    const CGFloat dotSize = 4.0;
+    const CGFloat gap = 2.5;
+    const NSUInteger count = MIN(self.dots.count, (NSUInteger)3);
+    if (count == 0)
+        return;
+    const CGFloat totalW = count * dotSize + (count - 1) * gap;
+    CGFloat x = round((NSWidth(self.bounds) - totalW) * 0.5);
+    const CGFloat y = round((NSHeight(self.bounds) - dotSize) * 0.5);
+
+    for (NSUInteger i = 0; i < count; i++) {
+        NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x, y, dotSize, dotSize)];
+        [self.dots[i] setFill];
+        [dot fill];
+        x += dotSize + gap;
+    }
+}
+
+@end
+
+@interface FootThemeRowCell : NSTableCellView
+@property (nonatomic) FootThemeSwatchPill *swatch;
+@property (nonatomic) NSTextField *check;
+@end
+
+@implementation FootThemeRowCell
+@end
+
+static int
+theme_match_score(FootThemeEntry *entry, NSString *typed)
+{
+    if (typed.length == 0)
+        return 1;
+
+    const NSStringCompareOptions opts = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
+    NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSArray<NSString *> *words = [typed componentsSeparatedByCharactersInSet:space];
+
+    BOOL allInName = YES;
+    for (NSString *word in words) {
+        if (word.length == 0)
+            continue;
+        const BOOL inName = [entry.name rangeOfString:word options:opts].location != NSNotFound;
+        if (!inName) {
+            if ([entry.searchKind rangeOfString:word options:opts].location == NSNotFound)
+                return 0;
+            allInName = NO;
+        }
+    }
+
+    if ([entry.name rangeOfString:typed options:opts | NSAnchoredSearch].location == 0)
+        return 400;
+    const NSRange sub = [entry.name rangeOfString:typed options:opts];
+    if (sub.location != NSNotFound)
+        return 300 - (int)MIN(sub.location, 100);
+    return allInName ? 200 : 150;
+}
+
 @interface FootPalette : NSObject <FootPickerDelegate>
 @property (nonatomic) FootPicker *picker;
 @property (nonatomic) NSArray<FootCommand *> *commands;
@@ -273,6 +416,17 @@ palette_run(FootCommand *command)
 /* A command is chosen for something else than running it: all there are; and what the field says */
 @property (nonatomic, copy) void (^pick)(FootCommand *command);
 @property (nonatomic, copy) NSString *prompt;
+
+/* Theme sub-list mode with live in-memory preview */
+@property (nonatomic) BOOL themeMode;
+@property (nonatomic) NSArray<FootThemeEntry *> *themeEntries;
+@property (nonatomic) NSArray<FootThemeEntry *> *shownThemes;
+@property (nonatomic, copy) NSSet<NSString *> *savedThemeNames;
+@property (nonatomic, copy) NSString *savedThemeName;
+@property (nonatomic, copy) NSString *previewedThemeName;
+@property (nonatomic) BOOL previewModified;
+@property (nonatomic) BOOL suppressInitialPreview;
+@property (nonatomic) BOOL themeCommitted;
 @end
 
 @implementation FootPalette
@@ -308,7 +462,75 @@ palette_run(FootCommand *command)
     table.rowHeight = 30;
     table.intercellSpacing = NSZeroSize;
     table.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
-    table.accessibilityLabel = @"Commands";
+    table.accessibilityLabel = self.themeMode ? @"Themes" : @"Commands";
+}
+
+- (NSArray<FootThemeEntry *> *)loadThemeEntries
+{
+    if (_themeEntries != nil)
+        return _themeEntries;
+
+    NSMutableArray<FootThemeEntry *> *list = [NSMutableArray array];
+    for (NSString *name in themes_all_names()) {
+        NSDictionary<NSString *, NSString *> *colors = themes_read_colors(name);
+        if (colors == nil)
+            continue;
+
+        const BOOL hasDark = [colors[@"_dark"] isEqualToString:@"1"];
+        const BOOL hasLight = [colors[@"_light"] isEqualToString:@"1"];
+
+        FootThemeEntry *entry = [[FootThemeEntry alloc] init];
+        entry.name = name;
+        if (hasDark && hasLight) {
+            entry.kindLabel = @"Auto";
+            entry.searchKind = @"auto both dark light";
+        } else if (hasDark) {
+            entry.kindLabel = @"Dark";
+            entry.searchKind = @"dark";
+        } else {
+            entry.kindLabel = @"Light";
+            entry.searchKind = @"light";
+        }
+
+        entry.bg = theme_color_from_hex(colors[@"background"], NSColor.blackColor);
+        entry.fg = theme_color_from_hex(colors[@"foreground"], NSColor.whiteColor);
+        entry.accent1 = theme_color_from_hex(colors[@"regular1"], entry.fg);
+        entry.accent2 = theme_color_from_hex(
+            colors[@"regular4"] != nil ? colors[@"regular4"] : colors[@"regular5"],
+            entry.fg);
+        [list addObject:entry];
+    }
+
+    _themeEntries = list;
+    return _themeEntries;
+}
+
+- (void)enterThemeModeInPlace:(BOOL)inPlace overWindow:(NSWindow *)window
+{
+    NSArray<FootThemeEntry *> *entries = [self loadThemeEntries];
+    themes_preview_begin();
+    self.savedThemeNames = themes_selected_names();
+    self.savedThemeName = themes_current_name();
+    self.previewedThemeName = self.savedThemeName;
+    self.previewModified = NO;
+    self.suppressInitialPreview = (self.savedThemeName == nil);
+    self.themeCommitted = NO;
+    self.shownThemes = entries;
+    self.themeMode = YES;
+
+    self.picker.accessibilityTitle = @"Select Theme";
+    self.picker.fieldAccessibilityLabel = @"Filter themes";
+    self.picker.placeholderString = @"Select theme…";
+
+    if (inPlace) {
+        self.picker.table.accessibilityLabel = @"Themes";
+        [self.picker clearQuery];
+        [self picker:self.picker queryDidChange:@""];
+        [self.picker scheduleAnnouncement];
+    } else {
+        [self.picker openOverWindow:window];
+        self.picker.table.accessibilityLabel = @"Themes";
+    }
 }
 
 /*
@@ -317,6 +539,53 @@ palette_run(FootCommand *command)
  */
 - (void)picker:(FootPicker *)picker queryDidChange:(NSString *)typed
 {
+    if (self.themeMode) {
+        NSArray<FootThemeEntry *> *all = [self loadThemeEntries];
+
+        NSMutableArray<FootThemeEntry *> *matches = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *scores = [NSMutableArray array];
+        for (FootThemeEntry *entry in all) {
+            const int s = theme_match_score(entry, typed);
+            if (s > 0) {
+                [matches addObject:entry];
+                [scores addObject:@(s)];
+            }
+        }
+
+        if (typed.length > 0) {
+            NSMutableArray<NSNumber *> *order = [NSMutableArray arrayWithCapacity:matches.count];
+            for (NSUInteger i = 0; i < matches.count; i++)
+                [order addObject:@(i)];
+            [order sortUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+                const int sa = scores[a.unsignedIntegerValue].intValue;
+                const int sb = scores[b.unsignedIntegerValue].intValue;
+                if (sa != sb)
+                    return sa > sb ? NSOrderedAscending : NSOrderedDescending;
+                return a.unsignedIntegerValue < b.unsignedIntegerValue
+                    ? NSOrderedAscending : NSOrderedDescending;
+            }];
+            NSMutableArray<FootThemeEntry *> *sorted = [NSMutableArray arrayWithCapacity:order.count];
+            for (NSNumber *idx in order)
+                [sorted addObject:matches[idx.unsignedIntegerValue]];
+            self.shownThemes = sorted;
+        } else {
+            self.shownThemes = matches;
+        }
+
+        NSInteger target = 0;
+        if (typed.length == 0 && self.savedThemeName != nil) {
+            for (NSUInteger i = 0; i < self.shownThemes.count; i++) {
+                if ([self.shownThemes[i].name isEqualToString:self.savedThemeName]) {
+                    target = (NSInteger)i;
+                    break;
+                }
+            }
+        }
+
+        [picker reloadSelectingRow:self.shownThemes.count > 0 ? target : -1];
+        return;
+    }
+
     const NSStringCompareOptions options = NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch;
     NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     NSArray<NSString *> *words = [typed componentsSeparatedByCharactersInSet:space];
@@ -349,6 +618,25 @@ palette_run(FootCommand *command)
 
 - (NSString *)picker:(FootPicker *)picker announcementWithCount:(BOOL)withCount
 {
+    if (self.themeMode) {
+        const NSInteger row = picker.table.selectedRow;
+        NSString *name = nil;
+        if (row >= 0 && (NSUInteger)row < self.shownThemes.count) {
+            FootThemeEntry *entry = self.shownThemes[(NSUInteger)row];
+            name = [self.savedThemeNames containsObject:entry.name]
+                ? [NSString stringWithFormat:@"%@, %@, checked", entry.name, entry.kindLabel]
+                : [NSString stringWithFormat:@"%@, %@", entry.name, entry.kindLabel];
+        }
+        if (withCount) {
+            if (self.shownThemes.count == 0)
+                return @"No matching themes";
+            NSString *countStr = self.shownThemes.count == 1 ? @"1 theme"
+                : [NSString stringWithFormat:@"%lu themes", (unsigned long)self.shownThemes.count];
+            return name != nil ? [NSString stringWithFormat:@"%@, %@", countStr, name] : countStr;
+        }
+        return name;
+    }
+
     const NSUInteger count = self.shown.count;
     if (count == 0)
         return @"No matching commands";
@@ -375,6 +663,7 @@ palette_run(FootCommand *command)
     /* Close any other open picker before reading the key window's menu items */
     picker_close_active();
 
+    self.themeMode = NO;
     NSWindow *window = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow;
     self.commands = commands_of(nil, self.pick != nil);
 
@@ -385,6 +674,7 @@ palette_run(FootCommand *command)
         ? prompt : @"Search commands…";
 
     [self.picker openOverWindow:window];
+    self.picker.table.accessibilityLabel = @"Commands";
 }
 
 - (void)close
@@ -394,16 +684,81 @@ palette_run(FootCommand *command)
 
 - (void)pickerDidClose:(FootPicker *)picker
 {
+    (void)picker;
+    if (self.themeMode && !self.themeCommitted)
+        themes_preview_cancel();
+    self.themeMode = NO;
+    self.themeCommitted = NO;
+    self.savedThemeNames = nil;
+    self.savedThemeName = nil;
+    self.previewedThemeName = nil;
+    self.previewModified = NO;
+    self.suppressInitialPreview = NO;
+    self.shownThemes = nil;
     self.pick = nil;
     self.commands = self.shown = nil;
 }
 
+- (void)picker:(FootPicker *)picker selectionDidChange:(NSInteger)row
+{
+    (void)picker;
+    if (!self.themeMode)
+        return;
+
+    if (self.suppressInitialPreview) {
+        self.suppressInitialPreview = NO;
+        return;
+    }
+
+    if (row < 0 || (NSUInteger)row >= self.shownThemes.count) {
+        if (self.previewModified) {
+            themes_preview_restore();
+            self.previewModified = NO;
+        }
+        self.previewedThemeName = nil;
+        return;
+    }
+
+    FootThemeEntry *entry = self.shownThemes[(NSUInteger)row];
+    if ([entry.name isEqualToString:self.previewedThemeName])
+        return;
+
+    self.previewedThemeName = entry.name;
+    if (self.savedThemeName != nil && [entry.name isEqualToString:self.savedThemeName]) {
+        if (self.previewModified) {
+            themes_preview_restore();
+            self.previewModified = NO;
+        }
+        return;
+    }
+
+    themes_preview_apply(entry.name);
+    self.previewModified = YES;
+}
+
 - (void)picker:(FootPicker *)picker didConfirmRow:(NSInteger)row
 {
+    if (self.themeMode) {
+        if (row < 0 || (NSUInteger)row >= self.shownThemes.count)
+            return;
+        NSString *name = self.shownThemes[(NSUInteger)row].name;
+        if (themes_apply_name(name)) {
+            self.themeCommitted = YES;
+            themes_preview_discard();
+        }
+        [picker close];
+        return;
+    }
+
     if (row < 0 || (NSUInteger)row >= self.shown.count)
         return;
 
     FootCommand *command = self.shown[(NSUInteger)row];
+    if (self.pick == nil && command.item.action == @selector(showThemePicker:)) {
+        [self enterThemeModeInPlace:YES overWindow:nil];
+        return;
+    }
+
     void (^pick)(FootCommand *) = self.pick;
     [picker close];
 
@@ -415,13 +770,68 @@ palette_run(FootCommand *command)
 
 - (NSInteger)numberOfRowsInPicker:(FootPicker *)picker
 {
-    return (NSInteger)self.shown.count;
+    (void)picker;
+    return self.themeMode ? (NSInteger)self.shownThemes.count : (NSInteger)self.shown.count;
 }
 
 - (NSView *)picker:(FootPicker *)picker
 viewForTableColumn:(NSTableColumn *)column
                row:(NSInteger)row
 {
+    if (self.themeMode) {
+        FootThemeEntry *entry = self.shownThemes[(NSUInteger)row];
+        if ([column.identifier isEqualToString:@"shortcut"]) {
+            NSTableCellView *cell = cell_view(picker.table, @"shortcut", NSTextAlignmentRight);
+            cell.textField.stringValue = entry.kindLabel;
+            cell.textField.textColor = NSColor.secondaryLabelColor;
+            return cell;
+        }
+
+        FootThemeRowCell *cell = [picker.table makeViewWithIdentifier:@"theme" owner:nil];
+        if (cell == nil) {
+            cell = [[FootThemeRowCell alloc] init];
+            cell.identifier = @"theme";
+
+            FootThemeSwatchPill *pill = [[FootThemeSwatchPill alloc] initWithFrame:NSZeroRect];
+            [cell addSubview:pill];
+            cell.swatch = pill;
+
+            NSTextField *label = [NSTextField labelWithString:@""];
+            label.font = [NSFont systemFontOfSize:13 weight:NSFontWeightRegular];
+            label.lineBreakMode = NSLineBreakByTruncatingTail;
+            label.translatesAutoresizingMaskIntoConstraints = NO;
+            [cell addSubview:label];
+            cell.textField = label;
+
+            NSTextField *check = [NSTextField labelWithString:@"✓"];
+            check.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+            check.textColor = NSColor.secondaryLabelColor;
+            check.translatesAutoresizingMaskIntoConstraints = NO;
+            [cell addSubview:check];
+            cell.check = check;
+
+            [NSLayoutConstraint activateConstraints:@[
+                [pill.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:18.0],
+                [pill.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+
+                [label.leadingAnchor constraintEqualToAnchor:pill.trailingAnchor constant:10.0],
+                [label.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+                [label.trailingAnchor constraintLessThanOrEqualToAnchor:check.leadingAnchor constant:-6.0],
+
+                [check.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-4.0],
+                [check.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+            ]];
+            [check setContentHuggingPriority:NSLayoutPriorityRequired
+                              forOrientation:NSLayoutConstraintOrientationHorizontal];
+        }
+
+        cell.swatch.bg = entry.bg;
+        cell.swatch.dots = @[entry.fg, entry.accent1, entry.accent2];
+        cell.textField.stringValue = entry.name;
+        cell.check.hidden = ![self.savedThemeNames containsObject:entry.name];
+        return cell;
+    }
+
     FootCommand *command = self.shown[(NSUInteger)row];
 
     if ([column.identifier isEqualToString:@"title"]) {
@@ -459,6 +869,24 @@ palette_toggle(void)
         [palette close];
     else
         [palette show];
+}
+
+void
+palette_show_themes(void)
+{
+    if (palette == nil)
+        palette = [[FootPalette alloc] init];
+
+    if (palette.picker.open && palette.themeMode) {
+        [palette close];
+        return;
+    }
+
+    NSWindow *window = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow;
+    if ([window isKindOfClass:[FootPickerPanel class]])
+        window = nil;
+    picker_close_active();
+    [palette enterThemeModeInPlace:NO overWindow:window];
 }
 
 void

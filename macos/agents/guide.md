@@ -64,7 +64,8 @@ lines, as it does: `opened`, `title`, `cwd`, `command-started`,
 `command-finished`, `status`, `bell`, `notification`, `exited`,
 `closed`), and `commands`
 with `run` (the menus' items by their titles, e.g. `shoe @ run Zoom
-Split`). `--match=FIELD:REGEX` picks terminals by `title`, `cwd`,
+Split`; for themes, run a specific entry like `shoe @ run "Theme: Dark:
+nord"` rather than the interactive `Theme: Select Theme…` picker). `--match=FIELD:REGEX` picks terminals by `title`, `cwd`,
 `program`, `host` or `status` instead of an ID. `shoe @ --help` has
 all of it.
 

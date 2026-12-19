@@ -35,7 +35,7 @@ Common options can be changed without editing the file manually via **Shoe › S
 
 ## Themes & Light/Dark appearance
 
-Shoe ships with **86 bundled themes** under **View › Theme** (also searchable in the Command Palette as `Theme: Dark: ...` and `Theme: Light: ...`).
+Shoe ships with **86 bundled themes** under **View › Theme** (also searchable in the Command Palette as `Theme: Dark: ...` and `Theme: Light: ...`). To preview themes live while browsing, open **View › Theme › Select Theme…** (or pick `Theme: Select Theme…` in the Command Palette, <kbd>⇧⌘P</kbd>): use arrow keys or type to filter, press <kbd>↩</kbd> to save your choice, or press <kbd>⎋</kbd> to revert.
 
 By default, Shoe uses **Grok Night** in `[colors-dark]` and **Grok Day** in `[colors-light]`, and follows macOS system appearance automatically (`macos-follow-appearance=yes`).
 

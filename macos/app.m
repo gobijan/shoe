@@ -1592,6 +1592,11 @@ has_regular_window(void)
     switcher_toggle();
 }
 
+- (void)showThemePicker:(id)sender
+{
+    palette_show_themes();
+}
+
 - (void)showNextWaitingTerminal:(id)sender
 {
     if (!status_view_next(true))

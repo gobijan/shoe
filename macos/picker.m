@@ -988,6 +988,15 @@ static __weak FootPicker *active_picker;
     [self scheduleAnnouncement];
 }
 
+- (void)notifySelection:(NSInteger)row
+{
+    if (!self.open)
+        return;
+    id<FootPickerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(picker:selectionDidChange:)])
+        [d picker:self selectionDidChange:row];
+}
+
 - (void)reloadSelectingRow:(NSInteger)targetRow
 {
     [self.pickerTable clearHover];
@@ -1012,6 +1021,18 @@ static __weak FootPicker *active_picker;
     [self layoutPanel];
     if (sel >= 0 && self.scrollable)
         [self.table scrollRowToVisible:sel];
+    [self notifySelection:sel];
+}
+
+- (void)clearQuery
+{
+    NSText *ed = self.field.currentEditor;
+    if ([ed isKindOfClass:[NSTextView class]])
+        [((NSTextView *)ed).inputContext discardMarkedText];
+    [self.panel makeFirstResponder:nil];
+    self.field.stringValue = @"";
+    [self.panel.undoManager removeAllActions];
+    [self.panel makeFirstResponder:self.field];
 }
 
 - (void)closeRestoringFocus:(BOOL)restore
@@ -1114,6 +1135,7 @@ static __weak FootPicker *active_picker;
     if (self.scrollable)
         [self.table scrollRowToVisible:row];
     [self announceWithCount:NO priority:NSAccessibilityPriorityHigh];
+    [self notifySelection:row];
 }
 
 - (void)moveSelectionBy:(NSInteger)delta wrap:(BOOL)wrap

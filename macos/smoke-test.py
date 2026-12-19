@@ -1588,6 +1588,51 @@ class Tests:
         if t.foot.returncode != 0:
             raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
 
+    def test_theme_picker(self):
+        """Command Palette Theme sub-list (Select Theme…): multi-pane live preview, Escape/toggle/empty revert, reload cancel, dual theme parity"""
+        t = self.Panes(self, 'theme_picker')
+        t.start()
+        out = ''
+        try:
+            t.wait('the window', lambda got: len(got) == 1)
+            t.perform('splitRight:')
+            t.wait('the split', lambda got: len(got) == 2)
+            t.perform('themePickerTest')
+            path = os.path.join(t.tmp, 'theme_picker_test')
+            wait_for(path)
+            with open(path) as f:
+                res = json.load(f)
+            initial = res.get('initialBgs')
+            nord = [0x2e3440, 0x2e3440]
+            if (res.get('error') or
+                    not initial or len(initial) != 2 or initial[0] < 0 or
+                    res.get('bgsOnOpen') != initial or
+                    res.get('nordPreviewBgs') != nord or
+                    not res.get('openOnEmpty') or
+                    res.get('bgsOnEmpty') != initial or
+                    not res.get('closedAfterCancel') or
+                    res.get('bgsAfterCancel') != initial or
+                    not res.get('closedAfterToggle') or
+                    res.get('bgsAfterToggle') != initial or
+                    not res.get('drilledDown') or
+                    not res.get('multiWordMatched') or
+                    not res.get('closedAfterConfirm') or
+                    res.get('bgsAfterConfirm') != nord or
+                    res.get('lattePreviewBg') != 0xeff1f5 or
+                    not res.get('closedAfterReload') or
+                    res.get('bgsAfterReload') != nord or
+                    res.get('gruvboxPreviewBg', -1) < 0 or
+                    res.get('gruvboxPreviewBg') != res.get('gruvboxCommitBg')):
+                raise Failure(f'theme picker check failed: {res!r}')
+            with open(t.config) as f:
+                if 'themes/gruvbox' not in f.read():
+                    raise Failure('theme picker: themes/gruvbox not written to config')
+        finally:
+            out = t.quit()
+
+        if t.foot.returncode != 0:
+            raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
+
     def test_switcher(self):
         """Window > Switch Terminal (Cmd+P): stable order, current selection, wrap, Cmd+1..0, fuzzy"""
         t = self.Panes(self, 'switcher')

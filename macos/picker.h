@@ -59,6 +59,7 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
 - (BOOL)picker:(FootPicker *)picker isSeparatorRow:(NSInteger)row;
 - (FootPickerSplitPos)picker:(FootPicker *)picker splitPositionForRow:(NSInteger)row;
 - (BOOL)picker:(FootPicker *)picker handleKeyEquivalent:(NSEvent *)event;
+- (void)picker:(FootPicker *)picker selectionDidChange:(NSInteger)row;
 - (void)pickerDidClose:(FootPicker *)picker;
 
 @end
@@ -90,6 +91,9 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
 
 /* Reload table, resize panel (collapsing cleanly when empty), and select targetRow */
 - (void)reloadSelectingRow:(NSInteger)targetRow;
+
+/* Clear search query, discard IME composition, and wipe undo history in place */
+- (void)clearQuery;
 
 /* Close panel; restores focus to sourceWindow when restore == YES */
 - (void)closeRestoringFocus:(BOOL)restore;

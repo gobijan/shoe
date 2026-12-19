@@ -1,6 +1,8 @@
 #import "app.h"
 
+#include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <tllist.h>
 
@@ -8,6 +10,7 @@
 #define LOG_ENABLE_DBG 0
 #include "log.h"
 #include "config.h"
+#include "default-colors.h"
 #include "terminal.h"
 #include "windows.h"
 
@@ -250,6 +253,11 @@ apply_settings(void)
         return;
     }
 
+    if (themes_preview_active()) {
+        themes_preview_discard();
+        palette_close();
+    }
+
     tll_foreach(app_wayland()->terms, it) {
         struct terminal *term = it->item;
 
@@ -395,6 +403,11 @@ submenu_item(NSString *title, NSMenu *submenu)
 
     FootThemeSettings *s = load_settings(NO);
 
+    NSMenuItem *browse = [[NSMenuItem alloc]
+        initWithTitle:@"Select Theme…" action:@selector(showThemePicker:) keyEquivalent:@""];
+    [menu addItem:browse];
+    [menu addItem:[NSMenuItem separatorItem]];
+
     NSMenu *dark = [[NSMenu alloc] initWithTitle:@"Dark"];
     NSMenu *light = [[NSMenu alloc] initWithTitle:@"Light"];
     NSMenu *both = [[NSMenu alloc] initWithTitle:@"Dark and Light"];
@@ -501,9 +514,39 @@ NSString *
 themes_current_name(void)
 {
     FootThemeSettings *s = load_settings(NO);
-    if (s == nil || s.selected.count == 0)
+    if (s == nil || s.theme_lines.count == 0)
         return nil;
-    return s.selected.anyObject;
+
+    bool want_dark = app_appearance_is_dark();
+    struct wayland *wayl = app_wayland();
+    if (wayl != NULL && tll_length(wayl->terms) > 0) {
+        struct terminal *term = tll_front(wayl->terms);
+        want_dark = term->colors.active_theme == COLOR_THEME_DARK;
+    }
+
+    __block NSString *matched = nil;
+    [s.theme_lines enumerateIndexesWithOptions:NSEnumerationReverse
+                                    usingBlock:^(NSUInteger i, BOOL *stop) {
+        NSString *path = s.theme_paths[@(i)];
+        BOOL dark = NO, light = NO;
+        if (theme_sections(path, &dark, &light) && (want_dark ? dark : light)) {
+            matched = path.lastPathComponent;
+            *stop = YES;
+        }
+    }];
+
+    if (matched != nil)
+        return matched;
+    return s.theme_paths[@(s.theme_lines.lastIndex)].lastPathComponent;
+}
+
+NSSet<NSString *> *
+themes_selected_names(void)
+{
+    FootThemeSettings *s = load_settings(NO);
+    if (s == nil || s.selected.count == 0)
+        return [NSSet set];
+    return [s.selected copy];
 }
 
 NSDictionary<NSString *, NSString *> *
@@ -556,4 +599,440 @@ themes_read_colors(NSString *name)
     colors[@"_dark"] = hasDark ? @"1" : @"0";
     colors[@"_light"] = hasLight ? @"1" : @"0";
     return colors;
+}
+
+/*
+ * In-memory live theme preview (zero disk writes while browsing themes)
+ */
+
+@interface FootParsedTheme : NSObject {
+@public
+    BOOL has_dark;
+    BOOL has_light;
+    struct color_theme dark;
+    struct color_theme light;
+}
+@end
+
+@implementation FootParsedTheme
+@end
+
+@interface FootThemeSnapshot : NSObject {
+@public
+    struct terminal *term;
+    struct color_theme colors_dark;
+    struct color_theme colors_light;
+    enum which_color_theme initial_color_theme;
+    bool follow_appearance;
+    enum which_color_theme active_theme;
+}
+@end
+
+@implementation FootThemeSnapshot
+@end
+
+static void
+init_color_theme(struct color_theme *t, bool is_dark)
+{
+    static const uint8_t cube[6] = {0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff};
+    memset(t, 0, sizeof(*t));
+
+    t->fg = is_dark ? 0xffffff : 0x000000;
+    t->bg = is_dark ? 0x000000 : 0xffffff;
+    t->flash = 0x7f7f00;
+    t->flash_alpha = 0x7fff;
+    t->alpha = 0xffff;
+    t->alpha_mode = ALPHA_MODE_DEFAULT;
+    t->dim_blend_towards = is_dark ? DIM_BLEND_TOWARDS_BLACK : DIM_BLEND_TOWARDS_WHITE;
+    t->selection_fg = 0x80000000;
+    t->selection_bg = 0x80000000;
+
+    static const uint32_t ansi16[16] = {
+        0x242424, 0xf62b5a, 0x47b413, 0xe3c401,
+        0x24acd4, 0xf2affd, 0x13c299, 0xe6e6e6,
+        0x616161, 0xff4d51, 0x35d450, 0xe9e836,
+        0x5dc5f8, 0xfeabf2, 0x24dfc4, 0xffffff,
+    };
+    memcpy(t->table, ansi16, sizeof(ansi16));
+
+    for (size_t r = 0; r < 6; r++) {
+        for (size_t g = 0; g < 6; g++) {
+            for (size_t b = 0; b < 6; b++) {
+                t->table[16 + r * 36 + g * 6 + b] =
+                    ((uint32_t)cube[r] << 16) | ((uint32_t)cube[g] << 8) | cube[b];
+            }
+        }
+    }
+    for (size_t i = 0; i < 24; i++) {
+        const uint32_t v = (uint32_t)(i * 10 + 8);
+        t->table[232 + i] = (v << 16) | (v << 8) | v;
+    }
+}
+
+static BOOL
+parse_hex_color(const char *s, uint32_t *out)
+{
+    if (s[0] == '#')
+        s++;
+    if (strlen(s) != 6)
+        return NO;
+    for (int i = 0; i < 6; i++) {
+        if (!isxdigit((unsigned char)s[i]))
+            return NO;
+    }
+    char *end = NULL;
+    unsigned long v = strtoul(s, &end, 16);
+    if (end == NULL || *end != '\0')
+        return NO;
+    *out = (uint32_t)v;
+    return YES;
+}
+
+static BOOL
+parse_two_hex_colors(NSString *val, uint32_t *a, uint32_t *b)
+{
+    NSArray<NSString *> *parts =
+        [val componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSMutableArray<NSString *> *nonempty = [NSMutableArray array];
+    for (NSString *p in parts) {
+        if (p.length > 0)
+            [nonempty addObject:p];
+    }
+    if (nonempty.count < 2)
+        return NO;
+    return parse_hex_color(nonempty[0].UTF8String, a) &&
+           parse_hex_color(nonempty[1].UTF8String, b);
+}
+
+static void
+apply_theme_kv(struct color_theme *t, NSString *key, NSString *val)
+{
+    const char *k = key.UTF8String;
+    if (k == NULL)
+        return;
+
+    uint32_t c1 = 0, c2 = 0;
+    if (strcmp(k, "foreground") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) t->fg = c1;
+    } else if (strcmp(k, "background") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) t->bg = c1;
+    } else if (strcmp(k, "selection-foreground") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) t->selection_fg = c1;
+    } else if (strcmp(k, "selection-background") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) t->selection_bg = c1;
+    } else if (strcmp(k, "flash") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) t->flash = c1;
+    } else if (strcmp(k, "urls") == 0) {
+        if (parse_hex_color(val.UTF8String, &c1)) {
+            t->url = c1;
+            t->use_custom.url = true;
+        }
+    } else if (strcmp(k, "cursor") == 0) {
+        if (parse_two_hex_colors(val, &c1, &c2)) {
+            t->cursor.text = c1;
+            t->cursor.cursor = c2;
+            t->use_custom.cursor = true;
+        }
+    } else if (strcmp(k, "jump-labels") == 0) {
+        if (parse_two_hex_colors(val, &c1, &c2)) {
+            t->jump_label.fg = c1;
+            t->jump_label.bg = c2;
+            t->use_custom.jump_label = true;
+        }
+    } else if (strcmp(k, "scrollback-indicator") == 0) {
+        if (parse_two_hex_colors(val, &c1, &c2)) {
+            t->scrollback_indicator.fg = c1;
+            t->scrollback_indicator.bg = c2;
+            t->use_custom.scrollback_indicator = true;
+        }
+    } else if (strcmp(k, "search-box-match") == 0) {
+        if (parse_two_hex_colors(val, &c1, &c2)) {
+            t->search_box.match.fg = c1;
+            t->search_box.match.bg = c2;
+            t->use_custom.search_box_match = true;
+        }
+    } else if (strcmp(k, "search-box-no-match") == 0) {
+        if (parse_two_hex_colors(val, &c1, &c2)) {
+            t->search_box.no_match.fg = c1;
+            t->search_box.no_match.bg = c2;
+            t->use_custom.search_box_no_match = true;
+        }
+    } else if (strncmp(k, "regular", 7) == 0 && k[7] >= '0' && k[7] <= '7' && k[8] == '\0') {
+        if (parse_hex_color(val.UTF8String, &c1)) t->table[k[7] - '0'] = c1;
+    } else if (strncmp(k, "bright", 6) == 0 && k[6] >= '0' && k[6] <= '7' && k[7] == '\0') {
+        if (parse_hex_color(val.UTF8String, &c1)) t->table[8 + (k[6] - '0')] = c1;
+    } else if (strncmp(k, "dim", 3) == 0 && k[3] >= '0' && k[3] <= '7' && k[4] == '\0') {
+        if (parse_hex_color(val.UTF8String, &c1)) {
+            const int idx = k[3] - '0';
+            t->dim[idx] = c1;
+            t->use_custom.dim |= (uint8_t)(1u << idx);
+        }
+    } else if (strncmp(k, "sixel", 5) == 0 && isdigit((unsigned char)k[5])) {
+        char *end = NULL;
+        unsigned long idx = strtoul(k + 5, &end, 10);
+        if (end != NULL && *end == '\0' && idx < 16) {
+            if (parse_hex_color(val.UTF8String, &c1)) t->sixel[idx] = c1;
+        }
+    } else if (isdigit((unsigned char)k[0])) {
+        char *end = NULL;
+        unsigned long idx = strtoul(k, &end, 10);
+        if (end != NULL && *end == '\0' && idx < 256) {
+            if (parse_hex_color(val.UTF8String, &c1)) t->table[idx] = c1;
+        }
+    }
+}
+
+static FootParsedTheme *
+parsed_theme(NSString *name)
+{
+    static NSMutableDictionary<NSString *, FootParsedTheme *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSMutableDictionary dictionary];
+    });
+
+    if (name.length == 0)
+        return nil;
+
+    FootParsedTheme *cached = cache[name];
+    if (cached != nil)
+        return cached;
+
+    NSString *dir = themes_dir();
+    if (dir == nil)
+        return nil;
+
+    NSString *path = [dir stringByAppendingPathComponent:name];
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (text == nil)
+        return nil;
+
+    FootParsedTheme *parsed = [[FootParsedTheme alloc] init];
+    init_color_theme(&parsed->dark, true);
+    init_color_theme(&parsed->light, false);
+    default_colors(&parsed->dark, &parsed->light);
+
+    struct color_theme *cur = NULL;
+    for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
+        NSString *line = [raw stringByReplacingOccurrencesOfString:@"\r" withString:@""];
+        line = trim(line);
+        if (line.length == 0 || [line hasPrefix:@"#"])
+            continue;
+        if ([line hasPrefix:@"["]) {
+            if ([line isEqualToString:@"[colors-dark]"]) {
+                parsed->has_dark = YES;
+                cur = &parsed->dark;
+            } else if ([line isEqualToString:@"[colors-light]"]) {
+                parsed->has_light = YES;
+                cur = &parsed->light;
+            } else {
+                cur = NULL;
+            }
+            continue;
+        }
+        if (cur == NULL)
+            continue;
+
+        const NSRange comment = [line rangeOfString:@"[ \t]#" options:NSRegularExpressionSearch];
+        if (comment.location != NSNotFound)
+            line = trim([line substringToIndex:comment.location]);
+
+        const NSRange eq = [line rangeOfString:@"="];
+        if (eq.location == NSNotFound)
+            continue;
+        NSString *key = trim([line substringToIndex:eq.location]);
+        NSString *val = trim([line substringFromIndex:NSMaxRange(eq)]);
+        if (val.length > 0 && ![val hasPrefix:@"#"]) {
+            const NSRange hash = [val rangeOfString:@"#"];
+            if (hash.location != NSNotFound)
+                val = trim([val substringToIndex:hash.location]);
+        }
+        if (key.length > 0 && val.length > 0)
+            apply_theme_kv(cur, key, val);
+    }
+
+    default_colors_loaded(&parsed->dark, &parsed->light);
+
+    if (!parsed->has_dark && !parsed->has_light)
+        return nil;
+
+    cache[name] = parsed;
+    return parsed;
+}
+
+static void
+copy_user_theme_fields(struct color_theme *dst, const struct color_theme *src)
+{
+    dst->alpha = src->alpha;
+    dst->alpha_mode = src->alpha_mode;
+    dst->blur = src->blur;
+    dst->flash_alpha = src->flash_alpha;
+    dst->dim_blend_towards = src->dim_blend_towards;
+    memcpy(dst->sixel, src->sixel, sizeof(dst->sixel));
+    if (!dst->use_custom.scrollback_indicator && src->use_custom.scrollback_indicator) {
+        dst->scrollback_indicator = src->scrollback_indicator;
+        dst->use_custom.scrollback_indicator = true;
+    }
+}
+
+static NSMutableArray<FootThemeSnapshot *> *preview_snapshots;
+
+static FootThemeSnapshot *
+snapshot_for_term(const struct terminal *term)
+{
+    for (FootThemeSnapshot *snap in preview_snapshots) {
+        if (snap->term == term)
+            return snap;
+    }
+    return nil;
+}
+
+NSArray<NSString *> *
+themes_all_names(void)
+{
+    NSArray<FootTheme *> *themes = bundled_themes();
+    NSMutableArray<NSString *> *names = [NSMutableArray arrayWithCapacity:themes.count];
+    for (FootTheme *t in themes)
+        [names addObject:t.name];
+    return names;
+}
+
+void
+themes_preview_begin(void)
+{
+    if (preview_snapshots != nil)
+        return;
+
+    struct wayland *wayl = app_wayland();
+    if (wayl == NULL)
+        return;
+
+    preview_snapshots = [NSMutableArray array];
+    tll_foreach(wayl->terms, it) {
+        struct terminal *term = it->item;
+        FootThemeSnapshot *snap = [[FootThemeSnapshot alloc] init];
+        snap->term = term;
+        snap->colors_dark = term->conf->colors_dark;
+        snap->colors_light = term->conf->colors_light;
+        snap->initial_color_theme = term->conf->initial_color_theme;
+        snap->follow_appearance = term->conf->macos.follow_appearance;
+        snap->active_theme = term->colors.active_theme;
+        [preview_snapshots addObject:snap];
+    }
+}
+
+BOOL
+themes_preview_apply(NSString *name)
+{
+    if (preview_snapshots == nil)
+        return NO;
+
+    FootParsedTheme *parsed = parsed_theme(name);
+    if (parsed == nil)
+        return NO;
+
+    struct wayland *wayl = app_wayland();
+    if (wayl == NULL)
+        return NO;
+
+    tll_foreach(wayl->terms, it) {
+        struct terminal *term = it->item;
+        FootThemeSnapshot *snap = snapshot_for_term(term);
+        if (snap == nil)
+            continue;
+
+        struct config *term_conf = (struct config *)term->conf;
+        if (parsed->has_dark && !parsed->has_light) {
+            struct color_theme next = parsed->dark;
+            copy_user_theme_fields(&next, &snap->colors_dark);
+            term_conf->colors_dark = next;
+            term_conf->colors_light = snap->colors_light;
+            term_conf->macos.follow_appearance = false;
+            term_conf->initial_color_theme = COLOR_THEME_DARK;
+        } else if (parsed->has_light && !parsed->has_dark) {
+            struct color_theme next = parsed->light;
+            copy_user_theme_fields(&next, &snap->colors_light);
+            term_conf->colors_dark = snap->colors_dark;
+            term_conf->colors_light = next;
+            term_conf->macos.follow_appearance = false;
+            term_conf->initial_color_theme = COLOR_THEME_LIGHT;
+        } else {
+            struct color_theme next_dark = parsed->dark;
+            struct color_theme next_light = parsed->light;
+            copy_user_theme_fields(&next_dark, &snap->colors_dark);
+            copy_user_theme_fields(&next_light, &snap->colors_light);
+            term_conf->colors_dark = next_dark;
+            term_conf->colors_light = next_light;
+            term_conf->macos.follow_appearance = snap->follow_appearance;
+            term_conf->initial_color_theme = snap->initial_color_theme;
+        }
+
+        app_apply_color_theme(term, true);
+    }
+    return YES;
+}
+
+void
+themes_preview_restore(void)
+{
+    if (preview_snapshots == nil)
+        return;
+
+    struct wayland *wayl = app_wayland();
+    if (wayl == NULL)
+        return;
+
+    tll_foreach(wayl->terms, it) {
+        struct terminal *term = it->item;
+        FootThemeSnapshot *snap = snapshot_for_term(term);
+        if (snap == nil)
+            continue;
+
+        struct config *term_conf = (struct config *)term->conf;
+        term_conf->colors_dark = snap->colors_dark;
+        term_conf->colors_light = snap->colors_light;
+        term_conf->initial_color_theme = snap->initial_color_theme;
+        term_conf->macos.follow_appearance = snap->follow_appearance;
+
+        if (snap->follow_appearance) {
+            app_apply_color_theme(term, true);
+        } else if (!term->shutdown.in_progress && term->window != NULL && term->window->is_configured) {
+            const bool dark = snap->active_theme == COLOR_THEME_DARK;
+            term->colors.active_theme = dark ? COLOR_THEME_LIGHT : COLOR_THEME_DARK;
+            if (dark)
+                term_theme_switch_to_dark(term);
+            else
+                term_theme_switch_to_light(term);
+        }
+    }
+}
+
+bool
+themes_preview_active(void)
+{
+    return preview_snapshots != nil;
+}
+
+void
+themes_preview_cancel(void)
+{
+    themes_preview_restore();
+    preview_snapshots = nil;
+}
+
+void
+themes_preview_discard(void)
+{
+    preview_snapshots = nil;
+}
+
+void
+themes_preview_forget_term(const struct terminal *term)
+{
+    if (preview_snapshots == nil || term == NULL)
+        return;
+    for (NSUInteger i = preview_snapshots.count; i > 0; i--) {
+        if (preview_snapshots[i - 1]->term == term)
+            [preview_snapshots removeObjectAtIndex:i - 1];
+    }
 }

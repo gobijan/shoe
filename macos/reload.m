@@ -300,6 +300,11 @@ app_reload_config(void)
         return;
     }
 
+    if (themes_preview_active()) {
+        themes_preview_discard();
+        palette_close();
+    }
+
     /* The bindings point into their configurations */
     tll_foreach(wayl->seats, it)
         key_binding_unload_keymap(wayl->key_binding_manager, &it->item);

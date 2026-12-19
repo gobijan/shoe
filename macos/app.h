@@ -62,7 +62,16 @@ void themes_warmup(void);
 BOOL themes_apply_name(NSString *name);
 BOOL themes_set_appearance_mode(NSString *mode);
 NSString *themes_current_name(void);
+NSSet<NSString *> *themes_selected_names(void);
 NSDictionary<NSString *, NSString *> *themes_read_colors(NSString *name);
+NSArray<NSString *> *themes_all_names(void);
+bool themes_preview_active(void);
+void themes_preview_begin(void);
+BOOL themes_preview_apply(NSString *name);
+void themes_preview_restore(void);
+void themes_preview_cancel(void);
+void themes_preview_discard(void);
+void themes_preview_forget_term(const struct terminal *term);
 
 /*
  * settings.m: foot > Settings: options of foot.ini, to choose from. An
@@ -152,6 +161,7 @@ void picker_warmup_all(void);
  */
 void palette_warmup(void);
 void palette_toggle(void);
+void palette_show_themes(void);
 void palette_close(void);
 bool palette_is_open(void);
 
