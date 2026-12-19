@@ -6,10 +6,11 @@
  * Shared native modal window and primitives for Shoe's macOS UI
  * (About, Sparkle updater, Agents setup, First-run onboarding).
  *
- * Uses a native titled full-size-content window with behind-window vibrancy,
+ * Uses a native titled full-size-content window with solid Grok-toned
+ * surfaces (Grok Night #111113 in dark mode, Grok Day #f5f5f5 in light mode),
  * standard red close button, continuous-corner cards and buttons, monochrome
- * warm-neutral surfaces, SF Pro / SF Mono typography, and a quiet
- * warm-cream ambient glow (#fbf1c7) echoing Shoe's app icon.
+ * neutral surfaces, SF Pro / SF Mono typography, and a quiet warm-cream
+ * ambient glow (#fbf1c7) echoing Shoe's app icon.
  */
 
 #define FOOT_MODAL_CARD_RADIUS 14.0
@@ -23,7 +24,8 @@ typedef NS_ENUM(NSInteger, FootModalButtonStyle) {
 
 BOOL modal_is_dark(NSAppearance *appearance);
 
-@interface FootModalSurfaceView : NSVisualEffectView
+@interface FootModalSurfaceView : NSView
+- (void)refreshAppearance;
 @end
 
 @interface FootAmbientBackdrop : NSView

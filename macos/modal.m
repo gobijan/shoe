@@ -12,7 +12,8 @@ modal_is_dark(NSAppearance *appearance)
 }
 
 /*
- * Behind-window vibrancy surface; NSThemeFrame owns window corners, rim, and shadow.
+ * Solid Grok-toned surface (#111113 obsidian in dark mode, #f5f5f5 Grok Day
+ * in light mode); NSThemeFrame owns window corners, rim, and shadow.
  */
 @implementation FootModalSurfaceView
 
@@ -22,10 +23,34 @@ modal_is_dark(NSAppearance *appearance)
     if (self == nil)
         return nil;
 
-    self.material = NSVisualEffectMaterialUnderWindowBackground;
-    self.state = NSVisualEffectStateActive;
-    self.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    self.wantsLayer = YES;
+    [self refreshAppearance];
     return self;
+}
+
+- (void)viewDidMoveToWindow
+{
+    [super viewDidMoveToWindow];
+    [self refreshAppearance];
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+    [super viewDidChangeEffectiveAppearance];
+    [self refreshAppearance];
+}
+
+- (void)refreshAppearance
+{
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        const BOOL dark = modal_is_dark(self.effectiveAppearance);
+        NSColor *bg = dark
+            ? [NSColor colorWithSRGBRed:0.067 green:0.067 blue:0.075 alpha:1.0]
+            : [NSColor colorWithSRGBRed:0.961 green:0.961 blue:0.961 alpha:1.0];
+        self.layer.backgroundColor = bg.CGColor;
+        if (self.window != nil)
+            self.window.backgroundColor = bg;
+    }];
 }
 
 @end
@@ -127,14 +152,14 @@ modal_is_dark(NSAppearance *appearance)
         const BOOL dark = modal_is_dark(self.effectiveAppearance);
         if (dark) {
             _glow.colors = @[
-                (__bridge id)[NSColor colorWithSRGBRed:0.984 green:0.945 blue:0.780 alpha:0.115].CGColor,
-                (__bridge id)[NSColor colorWithSRGBRed:0.984 green:0.945 blue:0.780 alpha:0.035].CGColor,
+                (__bridge id)[NSColor colorWithSRGBRed:0.984 green:0.945 blue:0.780 alpha:0.065].CGColor,
+                (__bridge id)[NSColor colorWithSRGBRed:0.984 green:0.945 blue:0.780 alpha:0.020].CGColor,
                 (__bridge id)[NSColor colorWithSRGBRed:0.984 green:0.945 blue:0.780 alpha:0.0].CGColor,
             ];
         } else {
             _glow.colors = @[
-                (__bridge id)[NSColor colorWithSRGBRed:0.65 green:0.60 blue:0.48 alpha:0.11].CGColor,
-                (__bridge id)[NSColor colorWithSRGBRed:0.65 green:0.60 blue:0.48 alpha:0.03].CGColor,
+                (__bridge id)[NSColor colorWithSRGBRed:0.65 green:0.60 blue:0.48 alpha:0.070].CGColor,
+                (__bridge id)[NSColor colorWithSRGBRed:0.65 green:0.60 blue:0.48 alpha:0.020].CGColor,
                 (__bridge id)[NSColor colorWithSRGBRed:0.65 green:0.60 blue:0.48 alpha:0.0].CGColor,
             ];
         }
@@ -343,11 +368,15 @@ modal_is_dark(NSAppearance *appearance)
         case FootModalButtonSecondary:
             bw = hc ? 1.0 : 0.5;
             if (dark) {
-                bg = [NSColor.whiteColor colorWithAlphaComponent:_hovered && enabled ? 0.13 : 0.08];
-                border = [NSColor.whiteColor colorWithAlphaComponent:hc ? 0.30 : 0.12];
+                bg = _hovered && enabled
+                    ? [NSColor colorWithSRGBRed:0.173 green:0.173 blue:0.200 alpha:1.0]
+                    : [NSColor colorWithSRGBRed:0.137 green:0.137 blue:0.157 alpha:1.0];
+                border = [NSColor.whiteColor colorWithAlphaComponent:hc ? 0.30 : 0.10];
             } else {
-                bg = [NSColor.blackColor colorWithAlphaComponent:_hovered && enabled ? 0.085 : 0.048];
-                border = [NSColor.blackColor colorWithAlphaComponent:hc ? 0.26 : 0.095];
+                bg = _hovered && enabled
+                    ? [NSColor colorWithSRGBRed:0.937 green:0.937 blue:0.949 alpha:1.0]
+                    : [NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:1.0];
+                border = [NSColor.blackColor colorWithAlphaComponent:hc ? 0.26 : 0.10];
             }
             fg = enabled ? NSColor.labelColor : NSColor.tertiaryLabelColor;
             break;
@@ -409,11 +438,11 @@ modal_is_dark(NSAppearance *appearance)
         const BOOL hc = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
         self.layer.borderWidth = hc ? 1.0 : 0.5;
         self.layer.backgroundColor = (dark
-            ? [NSColor.whiteColor colorWithAlphaComponent:0.045]
-            : [NSColor.blackColor colorWithAlphaComponent:0.03]).CGColor;
+            ? [NSColor colorWithSRGBRed:0.098 green:0.098 blue:0.114 alpha:1.0]
+            : [NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:1.0]).CGColor;
         self.layer.borderColor = (dark
-            ? [NSColor.whiteColor colorWithAlphaComponent:hc ? 0.24 : 0.08]
-            : [NSColor.blackColor colorWithAlphaComponent:hc ? 0.22 : 0.075]).CGColor;
+            ? [NSColor.whiteColor colorWithAlphaComponent:hc ? 0.24 : 0.085]
+            : [NSColor.blackColor colorWithAlphaComponent:hc ? 0.22 : 0.085]).CGColor;
     }];
 }
 
@@ -556,6 +585,8 @@ modal_is_dark(NSAppearance *appearance)
     ve.translatesAutoresizingMaskIntoConstraints = NO;
     _surface = ve;
     self.contentView = ve;
+    self.opaque = YES;
+    [ve refreshAppearance];
     [_surface.widthAnchor constraintEqualToConstant:width].active = YES;
     return self;
 }

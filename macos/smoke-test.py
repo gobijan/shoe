@@ -1633,6 +1633,55 @@ class Tests:
         if t.foot.returncode != 0:
             raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
 
+    def test_onboarding(self):
+        """Onboarding wizard: visual cards, Classic/Glass, live shoe.ini persistence, child permissions panel, hermetic migration"""
+        t = self.Panes(self, 'onboarding')
+        fake_home = os.path.join(t.tmp, 'home')
+        os.makedirs(os.path.join(fake_home, '.claude'), exist_ok=True)
+        os.makedirs(os.path.join(fake_home, '.config', 'ghostty'), exist_ok=True)
+        with open(os.path.join(fake_home, '.config', 'ghostty', 'config'), 'w') as f:
+            f.write('theme = Nord\n')
+        t.start(env={'SHOE_AGENTS_HOME': fake_home})
+        out = ''
+        try:
+            t.wait('the window', lambda got: len(got) == 1)
+            t.perform('onboardingTest')
+            path = os.path.join(t.tmp, 'onboarding_test')
+            wait_for(path)
+            with open(path) as f:
+                res = json.load(f)
+            if (res.get('error') or
+                    not res.get('opened') or
+                    not res.get('autoInitial') or
+                    not res.get('classicInitial') or
+                    not res.get('glassAfterClick') or
+                    not res.get('nordAfterClick') or
+                    not res.get('darkAfterClick') or
+                    not res.get('heroBalanced') or
+                    not res.get('permsOpened') or
+                    not res.get('permsIsChild') or
+                    not res.get('permsClosedOnNav') or
+                    not res.get('glassPersisted') or
+                    not res.get('nordPersisted') or
+                    not res.get('darkPersisted') or
+                    not res.get('promptMentionsGhostty') or
+                    not res.get('copyEnabledInitially') or
+                    not res.get('copyDisabledOnSkip') or
+                    not res.get('closedAfterFinish')):
+                raise Failure(f'onboarding check failed: {res!r}')
+            with open(t.config) as f:
+                cfg = f.read()
+                if ('themes/nord' not in cfg or
+                        'blur=no' not in cfg or
+                        'alpha=1' not in cfg or
+                        'initial-color-theme=dark' not in cfg):
+                    raise Failure(f'onboarding config mismatch:\n{cfg}')
+        finally:
+            out = t.quit()
+
+        if t.foot.returncode != 0:
+            raise Failure(f'foot: exit code {t.foot.returncode}\n{out}')
+
     def test_switcher(self):
         """Window > Switch Terminal (Cmd+P): stable order, current selection, wrap, Cmd+1..0, fuzzy"""
         t = self.Panes(self, 'switcher')

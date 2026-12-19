@@ -634,6 +634,199 @@ theme_picker_test(NSView *splits)
 }
 
 static NSWindow *
+visible_modal_panel(NSString *title)
+{
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible &&
+            [NSStringFromClass([window class]) isEqualToString:@"FootModalPanel"] &&
+            [window.accessibilityTitle isEqualToString:title])
+        {
+            return window;
+        }
+    }
+    return nil;
+}
+
+static NSButton *
+find_button_titled(NSView *view, NSString *title)
+{
+    if ([view isKindOfClass:[NSButton class]] && [((NSButton *)view).title isEqualToString:title])
+        return (NSButton *)view;
+    for (NSView *sub in view.subviews) {
+        NSButton *found = find_button_titled(sub, title);
+        if (found != nil)
+            return found;
+    }
+    return nil;
+}
+
+static NSButton *
+find_card(NSView *view, NSString *className, NSString *keyName, NSString *value)
+{
+    if ([NSStringFromClass([view class]) isEqualToString:className]) {
+        id got = [view valueForKey:keyName];
+        if ([got isKindOfClass:[NSString class]] && [got isEqualToString:value])
+            return (NSButton *)view;
+    }
+    for (NSView *sub in view.subviews) {
+        NSButton *found = find_card(sub, className, keyName, value);
+        if (found != nil)
+            return found;
+    }
+    return nil;
+}
+
+static void
+onboarding_test(void)
+{
+    /* 1. Open onboarding wizard */
+    [NSApp tryToPerform:NSSelectorFromString(@"showOnboarding:") with:nil];
+    NSWindow *panel = visible_modal_panel(@"Welcome to Shoe");
+    if (panel == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Welcome to Shoe panel"});
+        return;
+    }
+    const BOOL opened = YES;
+
+    /* 2. Advance to Step 1 (Look & Feel) */
+    NSButton *next = find_button_titled(panel.contentView, @"Get Started →");
+    if (next == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Get Started button"});
+        return;
+    }
+    [next performClick:nil];
+
+    NSButton *autoCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"auto");
+    NSButton *classicCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"classic");
+    NSButton *glassCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"glass");
+    NSButton *nordSwatch = find_card(panel.contentView, @"FootThemeSwatchButton", @"themeSlug", @"nord");
+    if (autoCard == nil || classicCard == nil || glassCard == nil || nordSwatch == nil) {
+        write_json(@"onboarding_test", @{@"error": @"missing Look & Feel cards"});
+        return;
+    }
+
+    const BOOL auto_initial = [[autoCard valueForKey:@"chosen"] boolValue];
+    const BOOL classic_initial = [[classicCard valueForKey:@"chosen"] boolValue];
+
+    /* 3. Pick Glass and Nord; test Appearance sync (Light -> Dark -> Auto) */
+    [glassCard performClick:nil];
+    [nordSwatch performClick:nil];
+    const BOOL glass_after_click = [[glassCard valueForKey:@"chosen"] boolValue];
+    const BOOL nord_after_click = [[nordSwatch valueForKey:@"chosen"] boolValue];
+
+    NSButton *darkCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"dark");
+    [darkCard performClick:nil];
+    const BOOL dark_after_click = [[darkCard valueForKey:@"chosen"] boolValue];
+
+    /* 4. Advance to Step 2 (Integrations & Permissions) and test Manage Permissions panel */
+    next = find_button_titled(panel.contentView, @"Continue");
+    if (next == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Continue button on step 1"});
+        return;
+    }
+    [next performClick:nil];
+
+    NSButton *manageBtn = find_button_titled(panel.contentView, @"Manage…");
+    if (manageBtn == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Manage… button on step 2"});
+        return;
+    }
+
+    [panel.contentView layoutSubtreeIfNeeded];
+    NSView *rightCol = manageBtn.superview;
+    NSView *heroCard = rightCol.superview;
+    NSView *leftCol = nil;
+    for (NSView *sub in heroCard.subviews) {
+        if ([sub isKindOfClass:[NSStackView class]] && sub != rightCol) {
+            leftCol = sub;
+            break;
+        }
+    }
+    const BOOL hero_balanced = (leftCol != nil && rightCol != nil && heroCard != nil &&
+        fabs(NSWidth(leftCol.frame) - NSWidth(rightCol.frame)) <= 2.0 &&
+        fabs(NSMaxX(rightCol.frame) - NSWidth(heroCard.bounds)) <= 2.0);
+
+    [manageBtn performClick:nil];
+    NSWindow *permsPanel = visible_modal_panel(@"Manage Permissions");
+    const BOOL perms_opened = (permsPanel != nil);
+    const BOOL perms_is_child = (permsPanel != nil && permsPanel.parentWindow == panel);
+
+    /* Going back must automatically dismiss the attached Manage Permissions child window */
+    NSButton *backBtn = find_button_titled(panel.contentView, @"Back");
+    if (backBtn == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Back button on step 2"});
+        return;
+    }
+    [backBtn performClick:nil];
+    const BOOL perms_closed_on_nav = (visible_modal_panel(@"Manage Permissions") == nil);
+
+    /* 5. Verify live shoe.ini state persisted on Step 1 */
+    classicCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"classic");
+    glassCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"glass");
+    darkCard = find_card(panel.contentView, @"FootVisualOptionCard", @"optionKey", @"dark");
+    nordSwatch = find_card(panel.contentView, @"FootThemeSwatchButton", @"themeSlug", @"nord");
+    const BOOL glass_persisted = [[glassCard valueForKey:@"chosen"] boolValue];
+    const BOOL nord_persisted = [[nordSwatch valueForKey:@"chosen"] boolValue];
+    const BOOL dark_persisted = [[darkCard valueForKey:@"chosen"] boolValue];
+
+    /* Restore Classic (opaque) */
+    [classicCard performClick:nil];
+
+    /* 6. Advance through Step 2 to Step 3 (Migrate) and verify detected Ghostty config */
+    [find_button_titled(panel.contentView, @"Continue") performClick:nil];
+    [find_button_titled(panel.contentView, @"Continue") performClick:nil];
+
+    BOOL prompt_mentions_ghostty = NO;
+    NSButton *copyBtn = find_button_titled(panel.contentView, @"Copy Prompt");
+    if (copyBtn != nil && copyBtn.superview != nil) {
+        for (NSView *sub in copyBtn.superview.subviews) {
+            if ([sub isKindOfClass:[NSTextField class]] &&
+                [((NSTextField *)sub).stringValue containsString:@"Ghostty"])
+            {
+                prompt_mentions_ghostty = YES;
+            }
+        }
+    }
+    NSButton *skipCard = find_card(panel.contentView, @"FootAgentOptionCard", @"agentKey", @"skip");
+    if (copyBtn == nil || skipCard == nil) {
+        write_json(@"onboarding_test", @{@"error": @"missing Migrate controls"});
+        return;
+    }
+    const BOOL copy_enabled_initially = copyBtn.enabled;
+    [skipCard performClick:nil];
+    const BOOL copy_disabled_on_skip = !copyBtn.enabled;
+
+    /* 7. Finish closes cleanly */
+    NSButton *finishBtn = find_button_titled(panel.contentView, @"Start Using Shoe");
+    if (finishBtn == nil) {
+        write_json(@"onboarding_test", @{@"error": @"no Start Using Shoe button"});
+        return;
+    }
+    [finishBtn performClick:nil];
+    const BOOL closed_after_finish = (visible_modal_panel(@"Welcome to Shoe") == nil);
+
+    write_json(@"onboarding_test", @{
+        @"opened": @(opened),
+        @"autoInitial": @(auto_initial),
+        @"classicInitial": @(classic_initial),
+        @"glassAfterClick": @(glass_after_click),
+        @"nordAfterClick": @(nord_after_click),
+        @"darkAfterClick": @(dark_after_click),
+        @"heroBalanced": @(hero_balanced),
+        @"permsOpened": @(perms_opened),
+        @"permsIsChild": @(perms_is_child),
+        @"permsClosedOnNav": @(perms_closed_on_nav),
+        @"glassPersisted": @(glass_persisted),
+        @"nordPersisted": @(nord_persisted),
+        @"darkPersisted": @(dark_persisted),
+        @"promptMentionsGhostty": @(prompt_mentions_ghostty),
+        @"copyEnabledInitially": @(copy_enabled_initially),
+        @"copyDisabledOnSkip": @(copy_disabled_on_skip),
+        @"closedAfterFinish": @(closed_after_finish),
+    });
+}
+
+static NSWindow *
 visible_switcher_panel(void)
 {
     for (NSWindow *window in NSApp.windows) {
@@ -1394,6 +1587,11 @@ poll_action(void)
 
     if ([action isEqualToString:@"themePickerTest"]) {
         theme_picker_test(splits);
+        return;
+    }
+
+    if ([action isEqualToString:@"onboardingTest"]) {
+        onboarding_test();
         return;
     }
 
