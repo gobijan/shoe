@@ -171,7 +171,7 @@ def read_shoe_version() -> str:
         m = re.search(r"^shoe_version\s*=\s*'([^']+)'", MESON_FILE.read_text("utf-8"), re.M)
         if m:
             return m.group(1)
-    return "1.1.1"
+    return "1.1.2"
 
 
 def read_last_update() -> str:
