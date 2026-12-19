@@ -12,11 +12,9 @@ modal_is_dark(NSAppearance *appearance)
 }
 
 /*
- * Translucent panel surface matching FootPickerContentView (picker.m)
+ * Behind-window vibrancy surface; NSThemeFrame owns window corners, rim, and shadow.
  */
-@implementation FootModalSurfaceView {
-    CALayer *_topHighlight;
-}
+@implementation FootModalSurfaceView
 
 - (instancetype)initWithFrame:(NSRect)frame
 {
@@ -24,65 +22,10 @@ modal_is_dark(NSAppearance *appearance)
     if (self == nil)
         return nil;
 
-    self.material = NSVisualEffectMaterialMenu;
+    self.material = NSVisualEffectMaterialUnderWindowBackground;
     self.state = NSVisualEffectStateActive;
     self.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    self.wantsLayer = YES;
-    self.layer.cornerRadius = FOOT_MODAL_RADIUS;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    self.layer.masksToBounds = YES;
-    self.layer.borderWidth = 0.5;
-
-    _topHighlight = [CALayer layer];
-    _topHighlight.zPosition = 100;
-    [self.layer addSublayer:_topHighlight];
-
-    [self refreshChrome];
     return self;
-}
-
-- (void)layout
-{
-    [super layout];
-    const CGFloat scale = self.window.backingScaleFactor > 0 ? self.window.backingScaleFactor : 2.0;
-    const CGFloat px = 1.0 / scale;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _topHighlight.frame = CGRectMake(FOOT_MODAL_RADIUS * 0.6,
-                                     NSHeight(self.bounds) - px,
-                                     MAX(0, NSWidth(self.bounds) - FOOT_MODAL_RADIUS * 1.2),
-                                     px);
-    [CATransaction commit];
-}
-
-- (void)viewDidChangeEffectiveAppearance
-{
-    [super viewDidChangeEffectiveAppearance];
-    [self refreshChrome];
-}
-
-- (void)refreshChrome
-{
-#if defined(__MAC_26_0)
-    if (@available(macOS 26.0, *)) {
-        /* NSGlassEffectView supplies the native rim and specular highlight */
-        self.layer.borderWidth = 0.0;
-        self.layer.borderColor = NSColor.clearColor.CGColor;
-        _topHighlight.hidden = YES;
-        return;
-    }
-#endif
-    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        const BOOL dark = modal_is_dark(self.effectiveAppearance);
-        const BOOL hc = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
-        self.layer.borderWidth = hc ? 1.0 : 0.5;
-        self.layer.borderColor = (dark
-            ? [NSColor.whiteColor colorWithAlphaComponent:hc ? 0.34 : 0.14]
-            : [NSColor.blackColor colorWithAlphaComponent:hc ? 0.28 : 0.11]).CGColor;
-        _topHighlight.backgroundColor = (dark
-            ? [NSColor.whiteColor colorWithAlphaComponent:0.09]
-            : [NSColor.whiteColor colorWithAlphaComponent:0.55]).CGColor;
-    }];
 }
 
 @end
@@ -435,85 +378,6 @@ modal_is_dark(NSAppearance *appearance)
 
 @end
 
-@implementation FootModalCloseButton {
-    NSTrackingArea *_tracking;
-    BOOL _hovered;
-}
-
-+ (instancetype)closeButtonWithTarget:(id)target action:(SEL)action
-{
-    FootModalCloseButton *btn = [[FootModalCloseButton alloc] initWithFrame:NSZeroRect];
-    btn.target = target;
-    btn.action = action;
-    btn.bordered = NO;
-    btn.wantsLayer = YES;
-    btn.layer.cornerRadius = 11.0;
-    btn.layer.masksToBounds = YES;
-    btn.translatesAutoresizingMaskIntoConstraints = NO;
-    btn.imagePosition = NSImageOnly;
-    btn.title = @"";
-    btn.toolTip = @"Close";
-    btn.accessibilityLabel = @"Close";
-
-    NSImage *img = [NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:@"Close"];
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
-        configurationWithPointSize:9.5 weight:NSFontWeightSemibold];
-    NSImage *configured = [img imageWithSymbolConfiguration:cfg];
-    btn.image = configured != nil ? configured : img;
-    btn.image.template = YES;
-
-    [NSLayoutConstraint activateConstraints:@[
-        [btn.widthAnchor constraintEqualToConstant:22.0],
-        [btn.heightAnchor constraintEqualToConstant:22.0],
-    ]];
-    [btn refreshAppearance];
-    return btn;
-}
-
-- (void)updateTrackingAreas
-{
-    [super updateTrackingAreas];
-    if (_tracking != nil)
-        [self removeTrackingArea:_tracking];
-    _tracking = [[NSTrackingArea alloc]
-        initWithRect:self.bounds
-             options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow |
-                      NSTrackingInVisibleRect)
-               owner:self
-            userInfo:nil];
-    [self addTrackingArea:_tracking];
-}
-
-- (void)mouseEntered:(NSEvent *)event
-{
-    _hovered = YES;
-    [self refreshAppearance];
-}
-
-- (void)mouseExited:(NSEvent *)event
-{
-    _hovered = NO;
-    [self refreshAppearance];
-}
-
-- (void)viewDidChangeEffectiveAppearance
-{
-    [super viewDidChangeEffectiveAppearance];
-    [self refreshAppearance];
-}
-
-- (void)refreshAppearance
-{
-    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        self.layer.backgroundColor = _hovered
-            ? [NSColor.labelColor colorWithAlphaComponent:0.10].CGColor
-            : NSColor.clearColor.CGColor;
-        self.contentTintColor = _hovered ? NSColor.labelColor : NSColor.tertiaryLabelColor;
-    }];
-}
-
-@end
-
 @implementation FootModalCardView
 
 - (instancetype)initWithFrame:(NSRect)frame
@@ -661,7 +525,9 @@ modal_is_dark(NSAppearance *appearance)
 - (instancetype)initWithWidth:(CGFloat)width
 {
     self = [super initWithContentRect:NSMakeRect(0, 0, width, 240)
-                            styleMask:NSWindowStyleMaskBorderless
+                            styleMask:(NSWindowStyleMaskTitled |
+                                       NSWindowStyleMaskClosable |
+                                       NSWindowStyleMaskFullSizeContentView)
                               backing:NSBackingStoreBuffered
                                 defer:NO];
     if (self == nil)
@@ -670,39 +536,43 @@ modal_is_dark(NSAppearance *appearance)
     _fixedWidth = width;
     self.releasedWhenClosed = NO;
     self.hidesOnDeactivate = NO;
-    self.opaque = NO;
-    self.backgroundColor = NSColor.clearColor;
     self.hasShadow = YES;
     self.movableByWindowBackground = YES;
     self.level = NSFloatingWindowLevel;
     self.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace |
         NSWindowCollectionBehaviorFullScreenAuxiliary;
 
-#if defined(__MAC_26_0)
-    if (@available(macOS 26.0, *)) {
-        /* Genuine macOS Liquid Glass surface with a plain transparent content container */
-        NSGlassEffectView *glass = [[NSGlassEffectView alloc] initWithFrame:NSMakeRect(0, 0, width, 240)];
-        glass.style = NSGlassEffectViewStyleRegular;
-        glass.cornerRadius = FOOT_MODAL_RADIUS;
-        NSView *inner = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, 240)];
-        inner.translatesAutoresizingMaskIntoConstraints = NO;
-        inner.wantsLayer = YES;
-        inner.layer.cornerRadius = FOOT_MODAL_RADIUS;
-        inner.layer.cornerCurve = kCACornerCurveContinuous;
-        inner.layer.masksToBounds = YES;
-        glass.contentView = inner;
-        _surface = inner;
-        self.contentView = glass;
-    } else
-#endif
-    {
-        FootModalSurfaceView *ve = [[FootModalSurfaceView alloc] initWithFrame:NSMakeRect(0, 0, width, 240)];
-        ve.translatesAutoresizingMaskIntoConstraints = NO;
-        _surface = ve;
-        self.contentView = ve;
-    }
+    self.titleVisibility = NSWindowTitleHidden;
+    self.titlebarAppearsTransparent = YES;
+    self.tabbingMode = NSWindowTabbingModeDisallowed;
+    [self standardWindowButton:NSWindowMiniaturizeButton].hidden = YES;
+    [self standardWindowButton:NSWindowZoomButton].hidden = YES;
+    NSButton *closeBtn = [self standardWindowButton:NSWindowCloseButton];
+    closeBtn.target = self;
+    closeBtn.action = @selector(performClose:);
+    _showsCloseButton = YES;
+
+    FootModalSurfaceView *ve = [[FootModalSurfaceView alloc] initWithFrame:NSMakeRect(0, 0, width, 240)];
+    ve.translatesAutoresizingMaskIntoConstraints = NO;
+    _surface = ve;
+    self.contentView = ve;
     [_surface.widthAnchor constraintEqualToConstant:width].active = YES;
     return self;
+}
+
+- (void)setShowsCloseButton:(BOOL)showsCloseButton
+{
+    _showsCloseButton = showsCloseButton;
+    NSButton *closeBtn = [self standardWindowButton:NSWindowCloseButton];
+    closeBtn.hidden = !showsCloseButton;
+    closeBtn.enabled = showsCloseButton;
+}
+
+- (void)performClose:(id)sender
+{
+    if (!_showsCloseButton)
+        return;
+    [self cancelOperation:sender];
 }
 
 - (BOOL)canBecomeKeyWindow
@@ -755,13 +625,14 @@ modal_is_dark(NSAppearance *appearance)
     NSSize fit = [_surface fittingSize];
     const CGFloat w = _fixedWidth > 0 ? _fixedWidth : ceil(fit.width);
     const CGFloat h = MAX(120.0, ceil(fit.height));
+    const NSSize winSize = [self frameRectForContentRect:NSMakeRect(0, 0, w, h)].size;
     NSRect frame = self.frame;
     const CGFloat top = NSMaxY(frame);
     const CGFloat midX = NSMidX(frame);
-    frame.size = NSMakeSize(w, h);
+    frame.size = winSize;
     if (self.isVisible) {
-        frame.origin.x = round(midX - w * 0.5);
-        frame.origin.y = round(top - h);
+        frame.origin.x = round(midX - winSize.width * 0.5);
+        frame.origin.y = round(top - winSize.height);
     }
     [self setFrame:frame display:self.isVisible];
     [self invalidateShadow];

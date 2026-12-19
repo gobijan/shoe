@@ -23,6 +23,15 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
     FootPickerSplitBottom,
 };
 
+#define FOOT_POPOVER_SHADOW_PAD 28.0
+#define FOOT_POPOVER_RADIUS 22.0
+
+@interface FootPopoverHostView : NSView
+@property (nonatomic, readonly) NSVisualEffectView *surface;
+@property (nonatomic, copy) void (^onOutsideClick)(void);
+- (instancetype)initWithCornerRadius:(CGFloat)radius;
+@end
+
 @interface FootPickerPanel : NSPanel
 @property (nonatomic, copy) BOOL (^onKey)(NSEvent *event);
 @end

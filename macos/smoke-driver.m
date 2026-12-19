@@ -303,7 +303,8 @@ palette_edit_test(void)
     [editor setString:@"zzzz-no-match-zzzz"];
     [field.delegate controlTextDidChange:
         [NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
-    const CGFloat empty_height = NSHeight(panel.frame);
+    NSView *surface = find_subview_of_class(panel.contentView, [NSVisualEffectView class]);
+    const CGFloat empty_height = NSHeight(surface != nil ? surface.frame : panel.frame);
 
     /* 2. Cmd+A selects all text (ASCII and non-Latin keyCode fallback) */
     [editor setString:@"hello world"];

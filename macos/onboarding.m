@@ -463,10 +463,6 @@ static const NSInteger kTotalSteps = 4;
     _backdrop.translatesAutoresizingMaskIntoConstraints = NO;
     [surface addSubview:_backdrop];
 
-    FootModalCloseButton *closeBtn =
-        [FootModalCloseButton closeButtonWithTarget:self action:@selector(finish:)];
-    [surface addSubview:closeBtn];
-
     _contentHost = [[NSView alloc] initWithFrame:NSZeroRect];
     _contentHost.translatesAutoresizingMaskIntoConstraints = NO;
     [surface addSubview:_contentHost];
@@ -506,9 +502,6 @@ static const NSInteger kTotalSteps = 4;
         [_backdrop.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor],
         [_backdrop.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor],
         [_backdrop.bottomAnchor constraintEqualToAnchor:divider.topAnchor],
-
-        [closeBtn.topAnchor constraintEqualToAnchor:surface.topAnchor constant:14.0],
-        [closeBtn.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-14.0],
 
         [_contentHost.topAnchor constraintEqualToAnchor:surface.topAnchor constant:28.0],
         [_contentHost.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:28.0],

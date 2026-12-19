@@ -2,6 +2,8 @@
 #import "session-layout.h"
 #import "split-view.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #define LOG_MODULE "tabs"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
@@ -107,6 +109,46 @@ find_superview(NSView *view, NSString *name)
             return it;
     }
     return nil;
+}
+
+static NSView *
+find_view_suffix(NSView *view, NSString *suffix)
+{
+    if ([NSStringFromClass([view class]) hasSuffix:suffix])
+        return view;
+
+    for (NSView *subview in view.subviews) {
+        NSView *found = find_view_suffix(subview, suffix);
+        if (found != nil)
+            return found;
+    }
+    return nil;
+}
+
+static void
+tint_glass_views(NSView *view, NSColor *tint)
+{
+#if defined(__MAC_26_0)
+    if (@available(macOS 26.0, *)) {
+        if ([view isKindOfClass:[NSGlassEffectView class]])
+            ((NSGlassEffectView *)view).tintColor = tint;
+    }
+#else
+    (void)tint;
+#endif
+    for (NSView *subview in view.subviews)
+        tint_glass_views(subview, tint);
+}
+
+static void
+tint_tab_buttons(NSView *view, NSColor *tint)
+{
+    if ([NSStringFromClass([view class]) isEqualToString:@"NSTabButton"]) {
+        tint_glass_views(view, tint);
+        return;
+    }
+    for (NSView *subview in view.subviews)
+        tint_tab_buttons(subview, tint);
 }
 
 /* The window's title without tabs (in the toolbar, or titlebar in full screen): it takes no clicks */
@@ -606,6 +648,14 @@ make_title_label(void)
     NSString *spoken = ax.count > 0 ? [ax componentsJoinedByString:@", "] : nil;
     _shortcut.spokenValue = spoken;
     _shortcut.accessibilityLabel = spoken;
+
+    if (_titlebarTabs && _hasTabBar && self.isMainWindow) {
+        NSView *titlebar = [self titlebarView];
+        if (titlebar != nil) {
+            NSView *container = find_superview(titlebar, @"NSTitlebarContainerView");
+            [self styleTabBarInContainer:container != nil ? container : titlebar];
+        }
+    }
 }
 
 - (void)setStatus:(enum status_state)state progress:(int)progress toolTip:(NSString *)tip
@@ -740,6 +790,7 @@ make_title_label(void)
 
     /* The titlebar and the terminal are one (same color) */
     self.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+    self.titlebarAppearsTransparent = YES;
 
     /* Before the window changes, so that it doesn't change twice */
     __weak FootWindow *weak_self = self;
@@ -1087,8 +1138,13 @@ make_title_label(void)
 /* The titlebar has the terminal's background color, and appearance */
 - (void)setTitlebarColor:(NSColor *)color
 {
-    if (!_titlebarTabs || [color isEqual:_titlebarColor])
+    if (!_titlebarTabs)
         return;
+    if ([color isEqual:_titlebarColor]) {
+        if (self.opaque && ![self.backgroundColor isEqual:_titlebarColor])
+            self.backgroundColor = _titlebarColor;
+        return;
+    }
 
     _titlebarColor = color;
 
@@ -1107,10 +1163,56 @@ make_title_label(void)
     }
 }
 
+- (void)styleTabBarInContainer:(NSView *)container
+{
+    if (!_titlebarTabs || _titlebarColor == nil || container == nil)
+        return;
+
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [[_titlebarColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace]
+        getRed:&r green:&g blue:&b alpha:&a];
+    const BOOL light = .299 * r + .587 * g + .114 * b > .5;
+
+    NSView *subdued = find_view_suffix(container, @"NSSubduedGlassEffectView");
+    NSView *track = find_view(container, @"NSTabBarTrackView");
+    if (subdued != nil) {
+        subdued.subviews.firstObject.alphaValue = 0.0;
+        if (track != nil) {
+            track.wantsLayer = YES;
+            const CGFloat h = NSHeight(track.bounds);
+            track.layer.cornerRadius = h > 0 ? h * 0.5 : 14.0;
+            track.layer.cornerCurve = kCACornerCurveContinuous;
+            track.layer.masksToBounds = YES;
+            track.layer.backgroundColor = (light
+                ? [NSColor.blackColor colorWithAlphaComponent:0.05]
+                : [NSColor.whiteColor colorWithAlphaComponent:0.06]).CGColor;
+            track.layer.borderWidth = 0.5;
+            track.layer.borderColor = (light
+                ? [NSColor.blackColor colorWithAlphaComponent:0.08]
+                : [NSColor.whiteColor colorWithAlphaComponent:0.08]).CGColor;
+        }
+    }
+
+    NSView *tabBar = find_view(container, @"NSTabBar");
+    if (tabBar != nil) {
+        NSColor *opaqueBg = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1.0];
+        NSColor *white = [NSColor colorWithSRGBRed:1.0 green:1.0 blue:1.0 alpha:1.0];
+        NSColor *blended = [opaqueBg blendedColorWithFraction:(light ? 0.25 : 0.16) ofColor:white];
+        NSColor *tabTint = [(blended != nil ? blended : opaqueBg)
+            colorWithAlphaComponent:(light ? 0.80 : 0.75)];
+        if (subdued == nil && track != nil)
+            tint_glass_views(track, [opaqueBg colorWithAlphaComponent:0.45]);
+        tint_tab_buttons(tabBar, tabTint);
+    }
+}
+
 - (void)updateTitlebar
 {
     if (!_titlebarTabs || _titlebarColor == nil)
         return;
+
+    if (self.opaque)
+        self.backgroundColor = _titlebarColor;
 
     NSView *titlebar = [self titlebarView];
     if (titlebar == nil)
@@ -1126,12 +1228,14 @@ make_title_label(void)
     /* It has a color of its own */
     find_view(container, @"NSTitlebarBackgroundView").hidden = YES;
 
-    /* macOS 27: the tab bar's glass is less opaque (AppKit resets it, e.g. with a new tab) */
-    if (@available(macOS 27, *)) {
+    [self styleTabBarInContainer:container];
+
+    /* AppKit resets the tab bar's glass after layout / adding tabs */
+    if (@available(macOS 26, *)) {
+        __weak FootWindow *weak_self = self;
         __weak NSView *weak_container = container;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            NSView *glass = find_view(weak_container, @"NSSubduedGlassEffectView");
-            glass.subviews.firstObject.alphaValue = .5;
+            [weak_self styleTabBarInContainer:weak_container];
         });
     }
 }

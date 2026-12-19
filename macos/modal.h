@@ -3,16 +3,15 @@
 #import <AppKit/AppKit.h>
 
 /*
- * Shared translucent modal surface and primitives for Shoe's macOS UI
+ * Shared native modal window and primitives for Shoe's macOS UI
  * (About, Sparkle updater, Agents setup, First-run onboarding).
  *
- * Follows the same concentric continuous-corner grammar as picker.m:
- * 18pt outer panel radius, 0.5pt adaptive hairline borders, monochrome
+ * Uses a native titled full-size-content window with behind-window vibrancy,
+ * standard red close button, continuous-corner cards and buttons, monochrome
  * warm-neutral surfaces, SF Pro / SF Mono typography, and a quiet
  * warm-cream ambient glow (#fbf1c7) echoing Shoe's app icon.
  */
 
-#define FOOT_MODAL_RADIUS 24.0
 #define FOOT_MODAL_CARD_RADIUS 14.0
 #define FOOT_MODAL_BUTTON_RADIUS 12.0
 
@@ -42,10 +41,6 @@ BOOL modal_is_dark(NSAppearance *appearance);
 - (void)refreshAppearance;
 @end
 
-@interface FootModalCloseButton : NSButton
-+ (instancetype)closeButtonWithTarget:(id)target action:(SEL)action;
-@end
-
 @interface FootModalCardView : NSView
 @end
 
@@ -57,6 +52,7 @@ BOOL modal_is_dark(NSAppearance *appearance);
 @property (nonatomic, readonly) NSView *surface;
 @property (nonatomic, copy) void (^onCancel)(void);
 @property (nonatomic, readonly) BOOL runningModal;
+@property (nonatomic) BOOL showsCloseButton;
 
 - (instancetype)initWithWidth:(CGFloat)width;
 - (void)centerOverWindow:(NSWindow *)window;

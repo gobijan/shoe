@@ -326,7 +326,6 @@ relaunch_when_gone(pid_t *shell)
     /* Shared Alcove-inspired modal window */
     FootModalPanel *_panel;
     FootAmbientBackdrop *_backdrop;
-    FootModalCloseButton *_closeBtn;
     FootModalPillButton *_versionPill;
     NSTextField *_titleLabel;
     NSTextField *_detailLabel;
@@ -503,17 +502,11 @@ relaunch_when_gone(pid_t *shell)
     _footerStack.translatesAutoresizingMaskIntoConstraints = NO;
     [surface addSubview:_footerStack];
 
-    _closeBtn = [FootModalCloseButton closeButtonWithTarget:self action:@selector(handleClose:)];
-    [surface addSubview:_closeBtn];
-
     [NSLayoutConstraint activateConstraints:@[
         [_backdrop.topAnchor constraintEqualToAnchor:surface.topAnchor],
         [_backdrop.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor],
         [_backdrop.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor],
         [_backdrop.bottomAnchor constraintEqualToAnchor:_divider.topAnchor],
-
-        [_closeBtn.topAnchor constraintEqualToAnchor:surface.topAnchor constant:12.0],
-        [_closeBtn.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-12.0],
 
         [_bodyStack.topAnchor constraintEqualToAnchor:surface.topAnchor constant:32.0],
         [_bodyStack.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor constant:24.0],
@@ -580,7 +573,7 @@ relaunch_when_gone(pid_t *shell)
     if (version.length > 0)
         _versionPill.accessibilityLabel = [NSString stringWithFormat:@"Version %@, view changelog", version];
 
-    _closeBtn.hidden = (cancelAction == nil);
+    _panel.showsCloseButton = (cancelAction != nil);
 
     if (title.length > 0) {
         NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
@@ -707,12 +700,6 @@ relaunch_when_gone(pid_t *shell)
     [self clearActions];
     if (action != nil)
         action();
-}
-
-- (void)handleClose:(id)sender
-{
-    (void)sender;
-    [self handleCancel];
 }
 
 - (void)handleCancel

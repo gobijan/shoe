@@ -132,6 +132,7 @@ agents_set_up(void)
 
     FootModalPanel *panel = [[FootModalPanel alloc] initWithWidth:400.0];
     panel.accessibilityTitle = headline;
+    panel.showsCloseButton = NO;
     NSView *surface = panel.surface;
 
     FootAmbientBackdrop *backdrop = [[FootAmbientBackdrop alloc] initWithFrame:NSZeroRect];

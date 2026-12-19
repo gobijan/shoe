@@ -49,10 +49,6 @@
     _backdrop.translatesAutoresizingMaskIntoConstraints = NO;
     [surface addSubview:_backdrop];
 
-    FootModalCloseButton *closeBtn =
-        [FootModalCloseButton closeButtonWithTarget:self action:@selector(close:)];
-    [surface addSubview:closeBtn];
-
     NSImageView *icon = modal_icon_view(84.0);
     [surface addSubview:icon];
 
@@ -122,9 +118,6 @@
         [_backdrop.leadingAnchor constraintEqualToAnchor:surface.leadingAnchor],
         [_backdrop.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor],
         [_backdrop.bottomAnchor constraintEqualToAnchor:divider.topAnchor],
-
-        [closeBtn.topAnchor constraintEqualToAnchor:surface.topAnchor constant:12.0],
-        [closeBtn.trailingAnchor constraintEqualToAnchor:surface.trailingAnchor constant:-12.0],
 
         [icon.topAnchor constraintEqualToAnchor:surface.topAnchor constant:32.0],
         [icon.centerXAnchor constraintEqualToAnchor:surface.centerXAnchor],

@@ -412,12 +412,21 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
     if (panel != nil) {
         NSRect wf = win.frame;
         NSRect pf = panel.frame;
+        NSView *content = panel.contentView;
+        NSView *surface = find_subview_of_class(content, [NSVisualEffectView class]);
+        if (surface != nil) {
+            NSRect sr = [surface convertRect:surface.bounds toView:nil];
+            pf = NSMakeRect(pf.origin.x + sr.origin.x,
+                            pf.origin.y + sr.origin.y,
+                            sr.size.width,
+                            sr.size.height);
+            content = surface;
+        }
         const CGRect panelRect = CGRectMake(
             pad + (pf.origin.x - wf.origin.x),
             pad + (pf.origin.y - wf.origin.y),
             pf.size.width,
             pf.size.height);
-        NSView *content = panel.contentView;
         CGFloat panelRadius = content.layer.cornerRadius > 0 ? content.layer.cornerRadius : 22.0;
 #if defined(__MAC_26_0)
         if (@available(macOS 26.0, *)) {

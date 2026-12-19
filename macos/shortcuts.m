@@ -1,4 +1,5 @@
 #import "app.h"
+#import "picker.h"
 
 #import <QuartzCore/QuartzCore.h>
 
@@ -471,7 +472,9 @@ shown_key(NSString *key, NSEventModifierFlags mods)
 - (void)createPanel
 {
     NSPanel *panel = [[FootShortcutPanel alloc]
-        initWithContentRect:NSMakeRect(0, 0, 560, 84)
+        initWithContentRect:NSMakeRect(0, 0,
+                                       560 + FOOT_POPOVER_SHADOW_PAD * 2,
+                                       84 + FOOT_POPOVER_SHADOW_PAD * 2)
                   styleMask:NSWindowStyleMaskBorderless
                     backing:NSBackingStoreBuffered
                       defer:YES];
@@ -479,37 +482,22 @@ shown_key(NSString *key, NSEventModifierFlags mods)
     panel.hidesOnDeactivate = NO;
     panel.opaque = NO;
     panel.backgroundColor = NSColor.clearColor;
-    panel.hasShadow = YES;
+    panel.hasShadow = NO;
+    panel.tabbingMode = NSWindowTabbingModeDisallowed;
+    panel.movable = NO;
     panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
         NSWindowCollectionBehaviorTransient;
     panel.delegate = self;
     self.panel = panel;
 
-    NSView *content = nil;
-#if defined(__MAC_26_0)
-    if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *glass = [[NSGlassEffectView alloc] init];
-        glass.style = NSGlassEffectViewStyleRegular;
-        glass.cornerRadius = 22.0;
-        content = [[NSView alloc] init];
-        glass.contentView = content;
-        panel.contentView = glass;
-    } else
-#endif
-    {
-        NSVisualEffectView *ve = [[NSVisualEffectView alloc] init];
-        ve.material = NSVisualEffectMaterialMenu;
-        ve.state = NSVisualEffectStateActive;
-        ve.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        ve.wantsLayer = YES;
-        ve.layer.cornerRadius = 18.0;
-        ve.layer.cornerCurve = kCACornerCurveContinuous;
-        ve.layer.masksToBounds = YES;
-        ve.layer.borderWidth = 0.5;
-        ve.layer.borderColor = [NSColor.labelColor colorWithAlphaComponent:0.14].CGColor;
-        content = ve;
-        panel.contentView = ve;
-    }
+    FootPopoverHostView *host = [[FootPopoverHostView alloc]
+        initWithCornerRadius:FOOT_POPOVER_RADIUS];
+    __weak FootShortcuts *weak = self;
+    host.onOutsideClick = ^{
+        [weak close];
+    };
+    panel.contentView = host;
+    NSView *content = host.surface;
 
     NSTextField *title = [NSTextField labelWithString:@""];
     title.font = [NSFont systemFontOfSize:18];
@@ -587,7 +575,8 @@ shown_key(NSString *key, NSEventModifierFlags mods)
     NSWindow *window = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow;
     self.window = window;
 
-    NSRect frame = self.panel.frame;
+    const CGFloat height = 84;
+    NSRect frame = NSMakeRect(0, 0, 560, height);
     if (window != nil) {
         const NSRect w = window.frame;
         frame.size.width = MAX(MIN(560, NSWidth(w) - 40), 280);
@@ -599,7 +588,8 @@ shown_key(NSString *key, NSEventModifierFlags mods)
         frame.origin.x = round(NSMidX(s) - 560 / 2);
         frame.origin.y = NSMaxY(s) - round(NSHeight(s) / 5) - NSHeight(frame);
     }
-    [self.panel setFrame:frame display:YES];
+    [self.panel setFrame:NSInsetRect(frame, -FOOT_POPOVER_SHADOW_PAD, -FOOT_POPOVER_SHADOW_PAD)
+                 display:YES];
     self.panel.level = window != nil ? MAX(window.level, NSNormalWindowLevel) : NSNormalWindowLevel;
 
     /* The keys aren't the menus' meanwhile, nor the panel's */

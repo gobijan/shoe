@@ -8,7 +8,6 @@
 #include "terminal.h"
 
 #define PAD 8.0
-#define PANEL_RADIUS 22.0
 #define ITEM_RADIUS 14.0
 #define SEARCH_HEIGHT 34.0
 #define LIST_GAP 6.0
@@ -19,21 +18,22 @@
 @end
 
 @interface FootPickerContentView : NSVisualEffectView
+- (instancetype)initWithCornerRadius:(CGFloat)radius;
 @end
 
 @implementation FootPickerContentView
 
-- (instancetype)initWithFrame:(NSRect)frame
+- (instancetype)initWithCornerRadius:(CGFloat)radius
 {
-    self = [super initWithFrame:frame];
+    self = [super initWithFrame:NSZeroRect];
     if (self == nil)
         return nil;
 
-    self.material = NSVisualEffectMaterialMenu;
+    self.material = NSVisualEffectMaterialUnderWindowBackground;
     self.state = NSVisualEffectStateActive;
     self.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     self.wantsLayer = YES;
-    self.layer.cornerRadius = PANEL_RADIUS;
+    self.layer.cornerRadius = radius;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.masksToBounds = YES;
     self.layer.borderWidth = 0.5;
@@ -54,9 +54,100 @@
             bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
         const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
         self.layer.borderColor = (dark
-            ? [NSColor.whiteColor colorWithAlphaComponent:0.14]
-            : [NSColor.blackColor colorWithAlphaComponent:0.11]).CGColor;
+            ? [NSColor.whiteColor colorWithAlphaComponent:0.12]
+            : [NSColor.blackColor colorWithAlphaComponent:0.10]).CGColor;
     }];
+}
+
+@end
+
+@implementation FootPopoverHostView {
+    CALayer *_shadowLayer;
+    CGFloat _cornerRadius;
+    FootPickerContentView *_surface;
+}
+
+- (instancetype)initWithCornerRadius:(CGFloat)radius
+{
+    self = [super initWithFrame:NSZeroRect];
+    if (self == nil)
+        return nil;
+
+    _cornerRadius = radius;
+    self.wantsLayer = YES;
+    self.layer.masksToBounds = NO;
+
+    _shadowLayer = [CALayer layer];
+    _shadowLayer.zPosition = -1;
+    _shadowLayer.masksToBounds = NO;
+    _shadowLayer.shadowColor = NSColor.blackColor.CGColor;
+    _shadowLayer.shadowRadius = 12.0;
+    _shadowLayer.shadowOffset = CGSizeMake(0.0, -4.0);
+    [self.layer addSublayer:_shadowLayer];
+
+    _surface = [[FootPickerContentView alloc] initWithCornerRadius:radius];
+    _surface.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:_surface];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [_surface.topAnchor constraintEqualToAnchor:self.topAnchor constant:FOOT_POPOVER_SHADOW_PAD],
+        [_surface.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-FOOT_POPOVER_SHADOW_PAD],
+        [_surface.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:FOOT_POPOVER_SHADOW_PAD],
+        [_surface.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-FOOT_POPOVER_SHADOW_PAD],
+    ]];
+
+    [self refreshShadow];
+    return self;
+}
+
+- (NSVisualEffectView *)surface
+{
+    return _surface;
+}
+
+- (void)viewDidChangeEffectiveAppearance
+{
+    [super viewDidChangeEffectiveAppearance];
+    [self refreshShadow];
+}
+
+- (void)refreshShadow
+{
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        NSAppearanceName match = [self.effectiveAppearance
+            bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+        const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
+        _shadowLayer.shadowOpacity = dark ? 0.28f : 0.16f;
+    }];
+}
+
+- (void)layout
+{
+    [super layout];
+    const NSRect sf = _surface.frame;
+    const NSRect sb = _surface.bounds;
+    const CGFloat r = MIN(_cornerRadius, MIN(NSWidth(sb), NSHeight(sb)) * 0.5);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _shadowLayer.frame = sf;
+    if (NSWidth(sb) > 0 && NSHeight(sb) > 0) {
+        CGPathRef path = CGPathCreateWithRoundedRect(sb, r, r, NULL);
+        _shadowLayer.shadowPath = path;
+        CGPathRelease(path);
+    } else {
+        _shadowLayer.shadowPath = NULL;
+    }
+    [CATransaction commit];
+}
+
+- (void)mouseDown:(NSEvent *)event
+{
+    const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    if (!NSPointInRect(p, _surface.frame) && self.onOutsideClick != nil) {
+        self.onOutsideClick();
+        return;
+    }
+    [super mouseDown:event];
 }
 
 @end
@@ -559,7 +650,9 @@ static __weak FootPicker *active_picker;
 
     const CGFloat empty_height = PAD + SEARCH_HEIGHT + PAD;
     FootPickerPanel *panel = [[self.panelClass alloc]
-        initWithContentRect:NSMakeRect(0, 0, self.preferredWidth, empty_height)
+        initWithContentRect:NSMakeRect(0, 0,
+                                       self.preferredWidth + FOOT_POPOVER_SHADOW_PAD * 2,
+                                       empty_height + FOOT_POPOVER_SHADOW_PAD * 2)
                   styleMask:NSWindowStyleMaskBorderless
                     backing:NSBackingStoreBuffered
                       defer:YES];
@@ -567,7 +660,9 @@ static __weak FootPicker *active_picker;
     panel.hidesOnDeactivate = NO;
     panel.opaque = NO;
     panel.backgroundColor = NSColor.clearColor;
-    panel.hasShadow = YES;
+    panel.hasShadow = NO;
+    panel.tabbingMode = NSWindowTabbingModeDisallowed;
+    panel.movable = NO;
     panel.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
         NSWindowCollectionBehaviorTransient;
     panel.delegate = self;
@@ -586,25 +681,13 @@ static __weak FootPicker *active_picker;
     };
     self.panel = panel;
 
-    NSView *content = nil;
-#if defined(__MAC_26_0)
-    if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *glassView = [[NSGlassEffectView alloc] init];
-        glassView.style = NSGlassEffectViewStyleRegular;
-        glassView.cornerRadius = PANEL_RADIUS;
-        content = [[NSView alloc] init];
-        content.wantsLayer = YES;
-        content.layer.cornerRadius = PANEL_RADIUS;
-        content.layer.cornerCurve = kCACornerCurveContinuous;
-        content.layer.masksToBounds = YES;
-        glassView.contentView = content;
-        panel.contentView = glassView;
-    } else
-#endif
-    {
-        content = [[FootPickerContentView alloc] init];
-        panel.contentView = content;
-    }
+    FootPopoverHostView *host = [[FootPopoverHostView alloc]
+        initWithCornerRadius:FOOT_POPOVER_RADIUS];
+    host.onOutsideClick = ^{
+        [weak_self close];
+    };
+    panel.contentView = host;
+    NSView *content = host.surface;
 
     FootPickerSearchBox *searchBox = [[FootPickerSearchBox alloc] init];
     searchBox.translatesAutoresizingMaskIntoConstraints = NO;
@@ -815,7 +898,8 @@ static __weak FootPicker *active_picker;
         self.scrollZeroHeight.active = NO;
     }
 
-    [self.panel setFrame:frame display:YES];
+    [self.panel setFrame:NSInsetRect(frame, -FOOT_POPOVER_SHADOW_PAD, -FOOT_POPOVER_SHADOW_PAD)
+                 display:YES];
 
     if (entry_rows > 0)
         self.scrollBottom.active = YES;
@@ -825,8 +909,6 @@ static __weak FootPicker *active_picker;
         [self.scroll.contentView scrollToPoint:NSZeroPoint];
         [self.scroll reflectScrolledClipView:self.scroll.contentView];
     }
-
-    [self.panel invalidateShadow];
 }
 
 - (void)openOverWindow:(NSWindow *)window
