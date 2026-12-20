@@ -331,22 +331,21 @@ make_title_label(void)
 
 /*
  * Titlebar button for Switch Terminal.
- * Idle: quiet monochrome SF Symbol. When terminals wait/finish/fail: expands
- * into Apple's macOS 26/27 compact glass capsule with an accent-tinted icon,
- * subtle tinted hairline border, and tabular count (e.g. [stack  4]).
+ * macOS 26+: native Liquid Glass (NSBezelStyleGlass) matching the titlebar
+ * tab bar and "+" button — circular when idle, expanding into a capsule with
+ * an accent-tinted symbol and tabular count when terminals wait/finish/fail.
+ * macOS 14–15: clean borderless CALayer pill fallback.
  */
 @interface FootSwitcherButton : NSButton
 @property (nonatomic) BOOL hovered;
+@property (nonatomic) BOOL compact;
 @property (nonatomic) NSUInteger badgeCount;
-@property (nonatomic) NSColor *cutoutColor;
+- (CGFloat)preferredHeight;
 - (CGFloat)preferredWidth;
 @end
 
 @implementation FootSwitcherButton {
     NSTrackingArea *_tracking;
-    NSImageView *_iconView;
-    NSTextField *_countLabel;
-    NSStackView *_stack;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame
@@ -356,54 +355,54 @@ make_title_label(void)
         return nil;
 
     self.title = @"";
-    self.bordered = NO;
-    self.wantsLayer = YES;
-    self.layer.cornerRadius = 11.0;
-    self.layer.masksToBounds = YES;
     self.refusesFirstResponder = YES;
     self.translatesAutoresizingMaskIntoConstraints = NO;
+    [self setButtonType:NSButtonTypeMomentaryPushIn];
+    self.image = [NSImage imageWithSystemSymbolName:@"square.stack"
+                           accessibilityDescription:nil];
+    self.imageScaling = NSImageScaleProportionallyDown;
+    self.imagePosition = NSImageOnly;
+    self.imageHugsTitle = YES;
 
-    NSImage *img = [NSImage imageWithSystemSymbolName:@"square.stack"
-                             accessibilityDescription:nil];
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
-        configurationWithPointSize:12.0 weight:NSFontWeightMedium];
-    NSImage *configured = [img imageWithSymbolConfiguration:cfg];
-
-    _iconView = [[NSImageView alloc] init];
-    _iconView.image = configured != nil ? configured : img;
-    _iconView.imageScaling = NSImageScaleProportionallyDown;
-    [_iconView setAccessibilityElement:NO];
-
-    _countLabel = [NSTextField labelWithString:@""];
-    _countLabel.font = [NSFont monospacedDigitSystemFontOfSize:11.5 weight:NSFontWeightSemibold];
-    _countLabel.hidden = YES;
-    [_countLabel setAccessibilityElement:NO];
-
-    _stack = [NSStackView stackViewWithViews:@[_iconView, _countLabel]];
-    _stack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    _stack.alignment = NSLayoutAttributeCenterY;
-    _stack.spacing = 4.5;
-    _stack.detachesHiddenViews = YES;
-    _stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:_stack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [_stack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [_stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-    ]];
+    if (@available(macOS 26, *)) {
+        self.bordered = YES;
+        self.bezelStyle = NSBezelStyleGlass;
+        self.borderShape = NSControlBorderShapeCircle;
+        self.controlSize = NSControlSizeLarge;
+        self.bezelColor = nil;
+        self.tintProminence = NSTintProminenceAutomatic;
+    } else {
+        self.bordered = NO;
+        self.wantsLayer = YES;
+        self.layer.masksToBounds = YES;
+    }
     return self;
+}
+
+- (CGFloat)preferredHeight
+{
+    return self.compact ? 24.0 : 28.0;
 }
 
 - (CGFloat)preferredWidth
 {
     if (self.badgeCount == 0)
-        return 26.0;
+        return [self preferredHeight];
+    if (@available(macOS 26, *))
+        return ceil(MAX(self.fittingSize.width, self.compact ? 46.0 : 52.0));
     return self.badgeCount >= 10 ? 50.0 : 44.0;
+}
+
+- (NSString *)accessibilityTitle
+{
+    return nil;
 }
 
 - (void)updateTrackingAreas
 {
     [super updateTrackingAreas];
+    if (@available(macOS 26, *))
+        return;
     if (_tracking != nil)
         [self removeTrackingArea:_tracking];
     _tracking = [[NSTrackingArea alloc]
@@ -430,38 +429,73 @@ make_title_label(void)
 - (void)refreshAppearance
 {
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        NSAppearanceName match = [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[
-            NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
-        const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
         const BOOL active = (self.badgeCount > 0);
-
-        if (active) {
-            NSColor *accent = NSColor.controlAccentColor;
-            self.layer.backgroundColor = (dark
-                ? [NSColor colorWithSRGBRed:0.03 green:0.04 blue:0.06 alpha:self.hovered ? 0.68 : 0.80]
-                : [NSColor.whiteColor colorWithAlphaComponent:self.hovered ? 0.94 : 0.82]).CGColor;
-            self.layer.borderWidth = 1.0;
-            self.layer.borderColor = [accent colorWithAlphaComponent:dark ? (self.hovered ? 0.65 : 0.45) : 0.40].CGColor;
-            _iconView.contentTintColor = accent;
-            _countLabel.stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)self.badgeCount];
-            _countLabel.textColor = NSColor.labelColor;
-            _countLabel.hidden = NO;
+        if (@available(macOS 26, *)) {
+            self.controlSize = self.compact ? NSControlSizeRegular : NSControlSizeLarge;
+            if (active) {
+                const CGFloat pt = self.compact ? 11.5 : 12.5;
+                self.borderShape = NSControlBorderShapeCapsule;
+                self.title = [NSString stringWithFormat:@"%lu", (unsigned long)self.badgeCount];
+                self.font = [NSFont monospacedDigitSystemFontOfSize:pt
+                                                             weight:NSFontWeightSemibold];
+                self.imagePosition = NSImageLeading;
+                NSImageSymbolConfiguration *sizeCfg = [NSImageSymbolConfiguration
+                    configurationWithPointSize:pt weight:NSFontWeightMedium];
+                NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+                    configurationWithHierarchicalColor:NSColor.controlAccentColor];
+                self.symbolConfiguration = [sizeCfg configurationByApplyingConfiguration:colorCfg];
+            } else {
+                self.borderShape = NSControlBorderShapeCircle;
+                self.title = @"";
+                self.imagePosition = NSImageOnly;
+                self.symbolConfiguration = [NSImageSymbolConfiguration
+                    configurationWithPointSize:(self.compact ? 12.0 : 13.0)
+                                        weight:NSFontWeightMedium];
+            }
+            self.bezelColor = nil;
+            self.tintProminence = NSTintProminenceAutomatic;
         } else {
-            self.layer.backgroundColor = self.hovered
-                ? [NSColor.labelColor colorWithAlphaComponent:0.09].CGColor
-                : NSColor.clearColor.CGColor;
-            self.layer.borderWidth = 0.0;
-            self.layer.borderColor = NSColor.clearColor.CGColor;
-            _iconView.contentTintColor = self.hovered ? NSColor.labelColor : NSColor.secondaryLabelColor;
-            _countLabel.stringValue = @"";
-            _countLabel.hidden = YES;
+            NSAppearanceName match = [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+                NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+            const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
+            self.layer.cornerRadius = [self preferredHeight] * 0.5;
+            if (active) {
+                NSColor *accent = NSColor.controlAccentColor;
+                self.layer.backgroundColor = (dark
+                    ? [NSColor colorWithSRGBRed:0.03 green:0.04 blue:0.06 alpha:self.hovered ? 0.68 : 0.80]
+                    : [NSColor.whiteColor colorWithAlphaComponent:self.hovered ? 0.94 : 0.82]).CGColor;
+                self.layer.borderWidth = 1.0;
+                self.layer.borderColor = [accent colorWithAlphaComponent:dark ? (self.hovered ? 0.65 : 0.45) : 0.40].CGColor;
+                NSImageSymbolConfiguration *sizeCfg = [NSImageSymbolConfiguration
+                    configurationWithPointSize:11.5 weight:NSFontWeightMedium];
+                NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+                    configurationWithHierarchicalColor:accent];
+                self.symbolConfiguration = [sizeCfg configurationByApplyingConfiguration:colorCfg];
+                NSFont *font = [NSFont monospacedDigitSystemFontOfSize:11.5
+                                                               weight:NSFontWeightSemibold];
+                self.attributedTitle = [[NSAttributedString alloc]
+                    initWithString:[NSString stringWithFormat:@"%lu", (unsigned long)self.badgeCount]
+                        attributes:@{
+                            NSFontAttributeName: font,
+                            NSForegroundColorAttributeName: NSColor.labelColor,
+                        }];
+                self.imagePosition = NSImageLeading;
+            } else {
+                self.layer.backgroundColor = self.hovered
+                    ? [NSColor.labelColor colorWithAlphaComponent:0.09].CGColor
+                    : NSColor.clearColor.CGColor;
+                self.layer.borderWidth = 0.0;
+                self.layer.borderColor = NSColor.clearColor.CGColor;
+                NSImageSymbolConfiguration *sizeCfg = [NSImageSymbolConfiguration
+                    configurationWithPointSize:12.0 weight:NSFontWeightMedium];
+                NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+                    configurationWithHierarchicalColor:(self.hovered ? NSColor.labelColor : NSColor.secondaryLabelColor)];
+                self.symbolConfiguration = [sizeCfg configurationByApplyingConfiguration:colorCfg];
+                self.title = @"";
+                self.imagePosition = NSImageOnly;
+            }
         }
     }];
-}
-
-- (NSView *)hitTest:(NSPoint)point
-{
-    return NSPointInRect(point, self.frame) ? self : nil;
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event
@@ -490,12 +524,16 @@ make_title_label(void)
 
 - (void)mouseEntered:(NSEvent *)event
 {
+    if (@available(macOS 26, *))
+        return;
     self.hovered = YES;
     [self refreshAppearance];
 }
 
 - (void)mouseExited:(NSEvent *)event
 {
+    if (@available(macOS 26, *))
+        return;
     self.hovered = NO;
     [self refreshAppearance];
 }
@@ -514,6 +552,7 @@ make_title_label(void)
     BOOL _titlebarTabs;
     FootTitleLabel *_titleLabel;
     FootTitleLabel *_fullScreenTitleLabel;
+    NSLayoutConstraint *_fullScreenTitleLeft;
     NSColor *_titlebarColor;
     id _tabBarObserver;
     BOOL _hasTabBar;
@@ -525,7 +564,7 @@ make_title_label(void)
     NSLayoutConstraint *_tabBarLeft;
     NSArray<id> *_fullScreenObservers;
 
-    /* Titlebar Switch Terminal button (fixed icon + subtle corner status dot) */
+    /* Titlebar Switch Terminal button (native Liquid Glass on macOS 26+) */
     enum status_state _waitingState;
     NSUInteger _waitingCount;
     NSString *_waitingDetail;
@@ -855,8 +894,10 @@ make_title_label(void)
     const BOOL show = full_screen && !_hasTabBar;
     if (!show) {
         _fullScreenTitleLabel.hidden = YES;
-        if (_fullScreenTitleLabel.superview != nil)
+        if (_fullScreenTitleLabel.superview != nil) {
             [_fullScreenTitleLabel removeFromSuperview];
+            _fullScreenTitleLeft = nil;
+        }
         return NO;
     }
 
@@ -873,12 +914,13 @@ make_title_label(void)
         NSLayoutConstraint *centerX = [_fullScreenTitleLabel.centerXAnchor
             constraintEqualToAnchor:titlebar.centerXAnchor];
         centerX.priority = NSLayoutPriorityDefaultLow - 1;
+        _fullScreenTitleLeft = [_fullScreenTitleLabel.leftAnchor
+            constraintGreaterThanOrEqualToAnchor:titlebar.leftAnchor
+                                        constant:[self tabBarLeftOffset] + 10];
         [NSLayoutConstraint activateConstraints:@[
             centerX,
             [_fullScreenTitleLabel.centerYAnchor constraintEqualToAnchor:titlebar.centerYAnchor],
-            [_fullScreenTitleLabel.leftAnchor
-                constraintGreaterThanOrEqualToAnchor:titlebar.leftAnchor
-                                            constant:[self tabBarLeftOffset] + 10],
+            _fullScreenTitleLeft,
             [_fullScreenTitleLabel.rightAnchor
                 constraintLessThanOrEqualToAnchor:titlebar.rightAnchor
                                          constant:-12],
@@ -1054,12 +1096,14 @@ make_title_label(void)
     _tabBarObserver = nil;
 }
 
-#define SWITCHER_BUTTON_WIDTH 26
+#define SWITCHER_BUTTON_WIDTH 28
 
 - (CGFloat)tabBarLeftOffset
 {
-    const CGFloat w = _waitingButton != nil ? [_waitingButton preferredWidth] : SWITCHER_BUTTON_WIDTH;
-    return WINDOW_BUTTONS_WIDTH + 14 + w + 6;
+    const CGFloat w = _waitingButton != nil
+        ? [_waitingButton preferredWidth]
+        : (_titlebarTabs ? SWITCHER_BUTTON_WIDTH : 24.0);
+    return WINDOW_BUTTONS_WIDTH + 14 + w;
 }
 
 /*
@@ -1158,7 +1202,6 @@ make_title_label(void)
     [self updateTitlebar];
     if (_waitingButton != nil) {
         _waitingButton.appearance = self.appearance;
-        _waitingButton.cutoutColor = color;
         [_waitingButton refreshAppearance];
     }
 }
@@ -1262,6 +1305,7 @@ make_title_label(void)
 {
     if (_waitingButton == nil) {
         FootSwitcherButton *btn = [[FootSwitcherButton alloc] initWithFrame:NSZeroRect];
+        btn.compact = !_titlebarTabs;
         btn.target = self;
         btn.action = @selector(waitingButtonPressed:);
         _waitingButton = btn;
@@ -1283,10 +1327,10 @@ make_title_label(void)
         _waitingButton.accessibilityHelp = @"⌘P";
     }
     _waitingButton.appearance = self.appearance;
-    _waitingButton.cutoutColor = _titlebarColor;
     [_waitingButton refreshAppearance];
 
     const CGFloat btnW = [_waitingButton preferredWidth];
+    const CGFloat btnH = [_waitingButton preferredHeight];
     if (_titlebarTabs) {
         NSView *titlebar = [self titlebarView];
         if (titlebar == nil)
@@ -1301,13 +1345,16 @@ make_title_label(void)
                                                           constant:WINDOW_BUTTONS_WIDTH + 14],
                 [_waitingButton.centerYAnchor constraintEqualToAnchor:titlebar.centerYAnchor],
                 _waitingWidth,
-                [_waitingButton.heightAnchor constraintEqualToConstant:22],
+                [_waitingButton.heightAnchor constraintEqualToConstant:btnH],
             ]];
         } else if (_waitingWidth != nil) {
             _waitingWidth.constant = btnW;
         }
+        const CGFloat leftOffset = [self tabBarLeftOffset];
         if (_tabBarLeft != nil)
-            _tabBarLeft.constant = [self tabBarLeftOffset];
+            _tabBarLeft.constant = leftOffset;
+        if (_fullScreenTitleLeft != nil)
+            _fullScreenTitleLeft.constant = leftOffset + 10;
         _waitingButton.hidden = NO;
     } else {
         if (_waitingAccessory == nil) {
@@ -1320,7 +1367,7 @@ make_title_label(void)
                 [_waitingButton.leadingAnchor constraintEqualToAnchor:wrap.leadingAnchor constant:4],
                 [_waitingButton.trailingAnchor constraintEqualToAnchor:wrap.trailingAnchor constant:-8],
                 _waitingWidth,
-                [_waitingButton.heightAnchor constraintEqualToConstant:22],
+                [_waitingButton.heightAnchor constraintEqualToConstant:btnH],
             ]];
 
             NSTitlebarAccessoryViewController *acc = [[NSTitlebarAccessoryViewController alloc] init];
