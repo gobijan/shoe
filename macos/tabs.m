@@ -364,6 +364,7 @@ make_title_label(void)
     self.imagePosition = NSImageOnly;
     self.imageHugsTitle = YES;
 
+#if defined(__MAC_26_0)
     if (@available(macOS 26, *)) {
         self.bordered = YES;
         self.bezelStyle = NSBezelStyleGlass;
@@ -371,7 +372,9 @@ make_title_label(void)
         self.controlSize = NSControlSizeLarge;
         self.bezelColor = nil;
         self.tintProminence = NSTintProminenceAutomatic;
-    } else {
+    } else
+#endif
+    {
         self.bordered = NO;
         self.wantsLayer = YES;
         self.layer.masksToBounds = YES;
@@ -388,8 +391,10 @@ make_title_label(void)
 {
     if (self.badgeCount == 0)
         return [self preferredHeight];
+#if defined(__MAC_26_0)
     if (@available(macOS 26, *))
         return ceil(MAX(self.fittingSize.width, self.compact ? 46.0 : 52.0));
+#endif
     return self.badgeCount >= 10 ? 50.0 : 44.0;
 }
 
@@ -401,8 +406,10 @@ make_title_label(void)
 - (void)updateTrackingAreas
 {
     [super updateTrackingAreas];
+#if defined(__MAC_26_0)
     if (@available(macOS 26, *))
         return;
+#endif
     if (_tracking != nil)
         [self removeTrackingArea:_tracking];
     _tracking = [[NSTrackingArea alloc]
@@ -430,6 +437,7 @@ make_title_label(void)
 {
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
         const BOOL active = (self.badgeCount > 0);
+#if defined(__MAC_26_0)
         if (@available(macOS 26, *)) {
             self.controlSize = self.compact ? NSControlSizeRegular : NSControlSizeLarge;
             if (active) {
@@ -454,7 +462,9 @@ make_title_label(void)
             }
             self.bezelColor = nil;
             self.tintProminence = NSTintProminenceAutomatic;
-        } else {
+        } else
+#endif
+        {
             NSAppearanceName match = [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[
                 NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
             const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
@@ -524,16 +534,20 @@ make_title_label(void)
 
 - (void)mouseEntered:(NSEvent *)event
 {
+#if defined(__MAC_26_0)
     if (@available(macOS 26, *))
         return;
+#endif
     self.hovered = YES;
     [self refreshAppearance];
 }
 
 - (void)mouseExited:(NSEvent *)event
 {
+#if defined(__MAC_26_0)
     if (@available(macOS 26, *))
         return;
+#endif
     self.hovered = NO;
     [self refreshAppearance];
 }
