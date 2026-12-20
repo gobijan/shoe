@@ -11,6 +11,21 @@ modal_is_dark(NSAppearance *appearance)
     return [match isEqualToString:NSAppearanceNameDarkAqua];
 }
 
+static NSColor *
+modal_surface_color(void)
+{
+    static NSColor *c;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        c = [NSColor colorWithName:@"shoeModalSurface" dynamicProvider:^NSColor *(NSAppearance *a) {
+            return modal_is_dark(a)
+                ? [NSColor colorWithSRGBRed:0.067 green:0.067 blue:0.075 alpha:1.0]
+                : [NSColor colorWithSRGBRed:0.961 green:0.961 blue:0.961 alpha:1.0];
+        }];
+    });
+    return c;
+}
+
 /*
  * Solid Grok-toned surface (#111113 obsidian in dark mode, #f5f5f5 Grok Day
  * in light mode); NSThemeFrame owns window corners, rim, and shadow.
@@ -28,12 +43,6 @@ modal_is_dark(NSAppearance *appearance)
     return self;
 }
 
-- (void)viewDidMoveToWindow
-{
-    [super viewDidMoveToWindow];
-    [self refreshAppearance];
-}
-
 - (void)viewDidChangeEffectiveAppearance
 {
     [super viewDidChangeEffectiveAppearance];
@@ -43,13 +52,7 @@ modal_is_dark(NSAppearance *appearance)
 - (void)refreshAppearance
 {
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        const BOOL dark = modal_is_dark(self.effectiveAppearance);
-        NSColor *bg = dark
-            ? [NSColor colorWithSRGBRed:0.067 green:0.067 blue:0.075 alpha:1.0]
-            : [NSColor colorWithSRGBRed:0.961 green:0.961 blue:0.961 alpha:1.0];
-        self.layer.backgroundColor = bg.CGColor;
-        if (self.window != nil)
-            self.window.backgroundColor = bg;
+        self.layer.backgroundColor = modal_surface_color().CGColor;
     }];
 }
 
@@ -581,6 +584,8 @@ modal_is_dark(NSAppearance *appearance)
     closeBtn.action = @selector(performClose:);
     _showsCloseButton = YES;
 
+    self.backgroundColor = modal_surface_color();
+
     FootModalSurfaceView *ve = [[FootModalSurfaceView alloc] initWithFrame:NSMakeRect(0, 0, width, 240)];
     ve.translatesAutoresizingMaskIntoConstraints = NO;
     _surface = ve;
@@ -763,7 +768,8 @@ modal_icon_view(CGFloat size)
     NSImageView *iv = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, size, size)];
     iv.translatesAutoresizingMaskIntoConstraints = NO;
     iv.imageScaling = NSImageScaleProportionallyUpOrDown;
-    iv.image = NSApp.applicationIconImage;
+    NSImage *icon = [NSBundle.mainBundle imageForResource:@"shoe"];
+    iv.image = icon != nil ? icon : NSApp.applicationIconImage;
     iv.accessibilityElement = NO;
 
     NSShadow *shadow = [[NSShadow alloc] init];
