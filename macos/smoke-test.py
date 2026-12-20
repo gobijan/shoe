@@ -1913,6 +1913,50 @@ class Tests:
                 btn_states = json.load(f)
             if btn_states != [True, False, True, False]:
                 raise Failure(f'switcherButton: expected [True, False, True, False], got {btn_states!r}')
+
+            # Title split (<cmd> <abbreviated_path>), remote-prompt safety, and collision disambiguation
+            dir_a = os.path.realpath(os.path.join(t.tmp, 'alpha_proj', 'app'))
+            dir_b = os.path.realpath(os.path.join(t.tmp, 'alt_proj', 'app'))
+            os.makedirs(dir_a, exist_ok=True)
+            os.makedirs(dir_b, exist_ok=True)
+            parts = [p for p in dir_a.split('/') if p]
+            abbr = '/' + '/'.join([p[0] for p in parts[:-1]] + [parts[-1]])
+
+            def launch_osc(cwd, osc_title):
+                cmd = f"printf '\\033]0;{osc_title}\\033\\\\'; exec cat"
+                return run(self.foot, '@', 'launch', '--type=tab', f'--cwd={cwd}',
+                           '/bin/sh', '-c', cmd, env=dict(ENV, **env)).strip()
+
+            id_split = launch_osc(dir_a, f'cat {abbr}')
+            id_remote = launch_osc(dir_a, f'root@web1: {dir_a}')
+            deadline = time.time() + TIMEOUT
+            while True:
+                st = [r for r in inspect()['rows'] if not r.get('separator')]
+                by_title = {r.get('title'): r.get('subtitle', '') for r in st}
+                if (by_title.get(abbr) == 'cat' and
+                        f'root@web1: {dir_a}' in by_title and
+                        'root@web1:' not in by_title[f'root@web1: {dir_a}']):
+                    break
+                if time.time() > deadline or t.foot.poll() is not None:
+                    raise Failure(f'switcher: split/remote subtitle check failed: {st!r}')
+                time.sleep(.1)
+
+            id_col1 = launch_osc(dir_a, f'make test {abbr}')
+            id_col2 = launch_osc(dir_b, f'vim {abbr}')
+            deadline = time.time() + TIMEOUT
+            while True:
+                st = [r for r in inspect()['rows'] if not r.get('separator')]
+                by_title = {r.get('title'): r.get('subtitle', '') for r in st}
+                sub1 = by_title.get(f'make test {abbr}', '')
+                sub2 = by_title.get(f'vim {abbr}', '')
+                if dir_a in sub1 and dir_b in sub2:
+                    break
+                if time.time() > deadline or t.foot.poll() is not None:
+                    raise Failure(f'switcher: collision disambiguation failed: {st!r}')
+                time.sleep(.1)
+
+            for tid in (id_split, id_remote, id_col1, id_col2):
+                run(self.foot, '@', 'close', '--force', f'--id={tid}', env=dict(ENV, **env))
             _ = fourth_id
         finally:
             out = t.quit()

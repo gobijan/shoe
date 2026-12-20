@@ -175,6 +175,114 @@ shorten_home(NSString *path)
     return path;
 }
 
+static BOOL
+is_command_token(NSString *cmd)
+{
+    if (cmd.length == 0)
+        return NO;
+    const unichar c0 = [cmd characterAtIndex:0];
+    if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_'))
+        return NO;
+    for (NSUInteger i = 1; i < cmd.length; i++) {
+        const unichar c = [cmd characterAtIndex:i];
+        const BOOL ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+                        c == '+' || c == '-';
+        if (!ok)
+            return NO;
+    }
+    return YES;
+}
+
+static NSString *
+normalize_path_token(NSString *tok)
+{
+    if (tok.length == 0)
+        return @"";
+    const NSRange colon = [tok rangeOfString:@":"];
+    if (colon.location != NSNotFound && colon.location > 0 && colon.location + 1 < tok.length) {
+        NSString *after = [tok substringFromIndex:colon.location + 1];
+        if ([after hasPrefix:@"~/"] || [after hasPrefix:@"/"])
+            tok = after;
+    }
+    while (tok.length > 1 && [tok hasSuffix:@"/"])
+        tok = [tok substringToIndex:tok.length - 1];
+    return tok;
+}
+
+static NSString *
+matched_path_token(NSString *tok, NSString *short_cwd, BOOL *exact_out)
+{
+    if (exact_out != NULL)
+        *exact_out = NO;
+    if (tok.length == 0 || short_cwd.length == 0)
+        return nil;
+
+    NSString *norm = normalize_path_token(tok);
+    NSString *norm_cwd = normalize_path_token(short_cwd);
+    if (norm.length == 0 || norm_cwd.length == 0)
+        return nil;
+
+    if ([norm isEqualToString:norm_cwd]) {
+        if (exact_out != NULL)
+            *exact_out = YES;
+        return norm;
+    }
+
+    NSArray<NSString *> *tc = [norm componentsSeparatedByString:@"/"];
+    NSArray<NSString *> *cc = [norm_cwd componentsSeparatedByString:@"/"];
+    if (tc.count < 2 || tc.count != cc.count)
+        return nil;
+    if (![tc.lastObject isEqualToString:cc.lastObject])
+        return nil;
+
+    for (NSUInteger i = 0; i < tc.count - 1; i++) {
+        if (tc[i].length == 0 && cc[i].length == 0)
+            continue;
+        if (tc[i].length == 0 || tc[i].length > cc[i].length || ![cc[i] hasPrefix:tc[i]])
+            return nil;
+    }
+    return norm;
+}
+
+static NSString *
+matched_cwd_token_in_title(NSString *title, NSString *short_cwd, BOOL *exact_out)
+{
+    if (exact_out != NULL)
+        *exact_out = NO;
+    if (title.length == 0 || short_cwd.length == 0)
+        return nil;
+
+    NSArray<NSString *> *tokens =
+        [title componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    for (NSString *tok in tokens) {
+        if (tok.length == 0)
+            continue;
+        BOOL exact = NO;
+        NSString *matched = matched_path_token(tok, short_cwd, &exact);
+        if (matched != nil) {
+            if (exact_out != NULL)
+                *exact_out = exact;
+            return matched;
+        }
+    }
+    return nil;
+}
+
+static BOOL
+title_has_word(NSString *title, NSString *word)
+{
+    if (title.length == 0 || word.length == 0)
+        return NO;
+    NSArray<NSString *> *tokens =
+        [title componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    for (NSString *tok in tokens) {
+        if ([tok caseInsensitiveCompare:word] == NSOrderedSame)
+            return YES;
+    }
+    return NO;
+}
+
 static NSString *
 basename_token(const char *path)
 {
@@ -1092,20 +1200,42 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
             icon = matched_icon;
         e.iconKind = icon;
 
-        /* Subtitle: status text (if any), shortened folder, and foreground program */
-        NSMutableArray<NSString *> *sub = [NSMutableArray array];
-        if (e.statusText.length > 0)
-            [sub addObject:e.statusText];
-        if (short_cwd.length > 0 && ![short_cwd isEqualToString:e.title])
-            [sub addObject:short_cwd];
-        if (program.length > 0 &&
-            [e.title rangeOfString:program options:NSCaseInsensitiveSearch].location == NSNotFound)
-        {
-            [sub addObject:program];
+        /* Split shell auto-titles like fish's "agy ~/W/s/shoe" into title + program for a clean 2-line rhythm */
+        if (win->fixed_title == NULL && e.title.length > 0 && short_cwd.length > 0) {
+            const NSRange sp = [e.title rangeOfString:@" "];
+            if (sp.location != NSNotFound && sp.location > 0 && sp.location + 1 < e.title.length) {
+                NSString *cmd = [e.title substringToIndex:sp.location];
+                NSString *rest = [[e.title substringFromIndex:sp.location + 1]
+                    stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+                if (is_command_token(cmd) &&
+                    matched_path_token(rest, short_cwd, NULL) != nil &&
+                    (e.program.length == 0 || [cmd caseInsensitiveCompare:e.program] == NSOrderedSame))
+                {
+                    e.title = rest;
+                    if (e.program.length == 0)
+                        e.program = cmd;
+                }
+            }
         }
-        e.subtitle = [sub componentsJoinedByString:@" · "];
 
         [entries addObject:e];
+    }
+
+    /* Detect abbreviated-path collisions across open terminals with different folders */
+    NSMutableDictionary<NSString *, NSString *> *token_to_cwd = [NSMutableDictionary dictionary];
+    NSMutableSet<NSString *> *ambiguous_tokens = [NSMutableSet set];
+    for (FootTerminalEntry *e in entries) {
+        if (e.title.length == 0 || e.shortCwd.length == 0)
+            continue;
+        BOOL exact = NO;
+        NSString *tok = matched_cwd_token_in_title(e.title, e.shortCwd, &exact);
+        if (tok == nil || exact)
+            continue;
+        NSString *prev = token_to_cwd[tok];
+        if (prev == nil)
+            token_to_cwd[tok] = e.shortCwd;
+        else if (![prev isEqualToString:e.shortCwd])
+            [ambiguous_tokens addObject:tok];
     }
 
     for (FootTerminalEntry *e in entries) {
@@ -1116,6 +1246,41 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
             e.windowOrder = ord != nil ? ord.unsignedLongLongValue : e.switcherId;
             e.windowGroupTieId = tie != nil ? tie.unsignedLongLongValue : e.switcherId;
         }
+
+        /* Subtitle: status text (if any), folder (unless unambiguously in title), and foreground program */
+        NSMutableArray<NSString *> *sub = [NSMutableArray array];
+        if (e.statusText.length > 0)
+            [sub addObject:e.statusText];
+
+        BOOL exact_cwd = NO;
+        NSString *cwd_tok = matched_cwd_token_in_title(e.title, e.shortCwd, &exact_cwd);
+        const BOOL ambiguous = cwd_tok != nil && !exact_cwd && [ambiguous_tokens containsObject:cwd_tok];
+        const BOOL show_cwd = e.shortCwd.length > 0 && (cwd_tok == nil || ambiguous);
+        if (show_cwd)
+            [sub addObject:e.shortCwd];
+
+        const BOOL show_prog = e.program.length > 0 &&
+            !title_has_word(e.title, e.program) &&
+            (e.statusText.length == 0 ||
+             e.iconKind == FootSwitcherIconShell ||
+             e.iconKind == FootSwitcherIconRemote);
+        if (show_prog)
+            [sub addObject:e.program];
+
+        if (sub.count == 0) {
+            NSArray<NSString *> *fallbacks = @[
+                e.hostTitle != nil ? e.hostTitle : @"",
+                (!exact_cwd && e.shortCwd != nil) ? e.shortCwd : @"",
+                e.program != nil ? e.program : @"",
+            ];
+            for (NSString *cand in fallbacks) {
+                if (cand.length > 0 && [cand caseInsensitiveCompare:e.title] != NSOrderedSame) {
+                    [sub addObject:cand];
+                    break;
+                }
+            }
+        }
+        e.subtitle = [sub componentsJoinedByString:@" · "];
     }
 
     return entries;
@@ -1126,6 +1291,8 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 @property (nonatomic) NSTextField *secondary;
 @property (nonatomic) NSLayoutConstraint *primaryTop;
 @property (nonatomic) NSLayoutConstraint *primaryCenterY;
+@property (nonatomic) NSLayoutConstraint *secondaryTop;
+@property (nonatomic) NSLayoutConstraint *secondaryBottom;
 - (void)setHasSubtitle:(BOOL)hasSubtitle;
 @end
 
@@ -1137,8 +1304,12 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
     if (hasSubtitle) {
         self.primaryCenterY.active = NO;
         self.primaryTop.active = YES;
+        self.secondaryTop.active = YES;
+        self.secondaryBottom.active = YES;
     } else {
         self.primaryTop.active = NO;
+        self.secondaryTop.active = NO;
+        self.secondaryBottom.active = NO;
         self.primaryCenterY.active = YES;
     }
 }
@@ -1362,17 +1533,27 @@ two_line_cell(NSTableView *table, NSString *identifier, NSTextAlignment alignmen
     [cell addSubview:secondary];
     cell.secondary = secondary;
 
-    cell.primaryTop = [primary.topAnchor constraintEqualToAnchor:cell.topAnchor constant:7.5];
+    NSLayoutGuide *textGroup = [[NSLayoutGuide alloc] init];
+    [cell addLayoutGuide:textGroup];
+
+    cell.primaryTop = [primary.topAnchor constraintEqualToAnchor:textGroup.topAnchor];
     cell.primaryCenterY = [primary.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor];
+    cell.secondaryTop = [secondary.topAnchor constraintEqualToAnchor:primary.bottomAnchor constant:1.5];
+    cell.secondaryBottom = [secondary.bottomAnchor constraintEqualToAnchor:textGroup.bottomAnchor];
 
     [NSLayoutConstraint activateConstraints:@[
-        [primary.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:6],
-        [primary.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-6],
+        [textGroup.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:6],
+        [textGroup.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-6],
+        [textGroup.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+
+        [primary.leadingAnchor constraintEqualToAnchor:textGroup.leadingAnchor],
+        [primary.trailingAnchor constraintEqualToAnchor:textGroup.trailingAnchor],
         cell.primaryTop,
 
-        [secondary.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:6],
-        [secondary.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-6],
-        [secondary.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor constant:-7.5],
+        [secondary.leadingAnchor constraintEqualToAnchor:textGroup.leadingAnchor],
+        [secondary.trailingAnchor constraintEqualToAnchor:textGroup.trailingAnchor],
+        cell.secondaryTop,
+        cell.secondaryBottom,
     ]];
     return cell;
 }

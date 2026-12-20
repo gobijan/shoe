@@ -951,10 +951,16 @@ switcher_inspect(NSString *query)
         }
 
         NSString *title = @"";
+        NSString *subtitle = @"";
         if (main_col >= 0) {
             NSTableCellView *mc = [table viewAtColumn:main_col row:r makeIfNecessary:YES];
             if (mc != nil && mc.textField != nil)
                 title = mc.textField.stringValue ?: @"";
+            if (mc != nil && [mc respondsToSelector:NSSelectorFromString(@"secondary")]) {
+                NSTextField *sec = [mc valueForKey:@"secondary"];
+                if (sec != nil && !sec.hidden)
+                    subtitle = sec.stringValue ?: @"";
+            }
         }
 
         NSString *key = @"";
@@ -983,6 +989,7 @@ switcher_inspect(NSString *query)
 
         [rows addObject:@{
             @"title": title,
+            @"subtitle": subtitle,
             @"key": key,
             @"scope": scope,
             @"status": status,
