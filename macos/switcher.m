@@ -3,6 +3,7 @@
 #import "split-view.h"
 
 #import <Carbon/Carbon.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include <libproc.h>
 #include <math.h>
@@ -1321,9 +1322,34 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 @property (nonatomic) enum status_state status;
 @property (nonatomic) int progress;
 @property (nonatomic, copy) NSString *label;
+- (void)updateWorkingLayers;
 @end
 
-@implementation FootSwitcherStatusPill
+@implementation FootSwitcherStatusPill {
+    CAShapeLayer *_trackLayer;
+    CAShapeLayer *_arcLayer;
+    BOOL _workingLayersActive;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self == nil)
+        return nil;
+
+    self.wantsLayer = YES;
+
+    _trackLayer = [CAShapeLayer layer];
+    _trackLayer.fillColor = nil;
+    _trackLayer.hidden = YES;
+
+    _arcLayer = [CAShapeLayer layer];
+    _arcLayer.fillColor = nil;
+    _arcLayer.lineCap = kCALineCapRound;
+    _arcLayer.hidden = YES;
+
+    return self;
+}
 
 - (BOOL)isFlipped
 {
@@ -1346,6 +1372,148 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
     const CGFloat gap = 4.0;
     const CGFloat padR = 8.0;
     return NSMakeSize(ceil(padL + badge + gap + textSz.width + padR), 22.0);
+}
+
+- (void)updateWorkingLayers
+{
+    const BOOL active = self.status == STATUS_WORKING &&
+        self.label.length > 0 &&
+        !self.hidden &&
+        self.window != nil &&
+        self.layer != nil &&
+        NSWidth(self.bounds) > 0 &&
+        NSHeight(self.bounds) > 0 &&
+        !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+
+    const BOOL toggled = (active != _workingLayersActive);
+    _workingLayersActive = active;
+
+    if (!active) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        _trackLayer.hidden = YES;
+        _arcLayer.hidden = YES;
+        [_arcLayer removeAnimationForKey:@"spin"];
+        [_arcLayer removeAnimationForKey:@"pulse"];
+        [CATransaction commit];
+        if (toggled)
+            [self setNeedsDisplay:YES];
+        return;
+    }
+
+    if (self.layer != nil) {
+        if (_trackLayer.superlayer != self.layer)
+            [self.layer addSublayer:_trackLayer];
+        if (_arcLayer.superlayer != self.layer)
+            [self.layer addSublayer:_arcLayer];
+    }
+
+    const CGFloat scale = self.window.backingScaleFactor > 0
+        ? self.window.backingScaleFactor : 2.0;
+    const CGFloat badge = 11.0;
+    const CGFloat bx = 6.0;
+    const CGFloat by = (NSHeight(self.bounds) - badge) * 0.5;
+    const CGFloat lw = MAX(1.25, badge * 0.135);
+    const CGFloat r = badge * 0.38 - lw * 0.5;
+    const CGFloat c = badge * 0.5;
+
+    __block CGColorRef trackColor = NULL;
+    __block CGColorRef arcColor = NULL;
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        trackColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.20].CGColor);
+        arcColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.78].CGColor);
+    }];
+
+    const BOOL indeterminate = (self.progress < 0);
+    const CGFloat frac = indeterminate
+        ? 0.28 : MAX(0.08, MIN((CGFloat)self.progress / 100.0, 1.0));
+    const CGFloat start = (CGFloat)(-M_PI_2);
+
+    CGMutablePathRef trackPath = CGPathCreateMutable();
+    CGPathAddArc(trackPath, NULL, c, c, r, 0, (CGFloat)(2.0 * M_PI), false);
+
+    CGMutablePathRef arcPath = CGPathCreateMutable();
+    CGPathAddArc(arcPath, NULL, c, c, r, start, start + (CGFloat)(2.0 * M_PI) * frac, false);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    _trackLayer.contentsScale = scale;
+    _trackLayer.bounds = CGRectMake(0, 0, badge, badge);
+    _trackLayer.position = CGPointMake(bx + c, by + c);
+    _trackLayer.lineWidth = lw;
+    _trackLayer.strokeColor = trackColor;
+    _trackLayer.path = trackPath;
+    _trackLayer.hidden = NO;
+
+    _arcLayer.contentsScale = scale;
+    _arcLayer.bounds = CGRectMake(0, 0, badge, badge);
+    _arcLayer.position = CGPointMake(bx + c, by + c);
+    _arcLayer.lineWidth = lw;
+    _arcLayer.strokeColor = arcColor;
+    _arcLayer.path = arcPath;
+    _arcLayer.hidden = NO;
+
+    [CATransaction commit];
+
+    CGPathRelease(trackPath);
+    CGPathRelease(arcPath);
+    CGColorRelease(trackColor);
+    CGColorRelease(arcColor);
+
+    if (indeterminate) {
+        if ([_arcLayer animationForKey:@"spin"] == nil) {
+            CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+            spin.fromValue = @0.0;
+            spin.toValue = @(2.0 * M_PI);
+            spin.duration = 1.05;
+            spin.repeatCount = HUGE_VALF;
+            spin.removedOnCompletion = NO;
+            [_arcLayer addAnimation:spin forKey:@"spin"];
+        }
+    } else {
+        [_arcLayer removeAnimationForKey:@"spin"];
+    }
+
+    if ([_arcLayer animationForKey:@"pulse"] == nil) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @0.95;
+        pulse.toValue = @0.48;
+        pulse.duration = 1.35;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        pulse.removedOnCompletion = NO;
+        pulse.timingFunction = [CAMediaTimingFunction
+            functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [_arcLayer addAnimation:pulse forKey:@"pulse"];
+    }
+
+    if (toggled)
+        [self setNeedsDisplay:YES];
+}
+
+- (void)layout
+{
+    [super layout];
+    [self updateWorkingLayers];
+}
+
+- (void)setHidden:(BOOL)hidden
+{
+    [super setHidden:hidden];
+    [self updateWorkingLayers];
+}
+
+- (void)viewDidMoveToWindow
+{
+    [super viewDidMoveToWindow];
+    [self updateWorkingLayers];
+}
+
+- (void)viewDidChangeBackingProperties
+{
+    [super viewDidChangeBackingProperties];
+    [self updateWorkingLayers];
 }
 
 - (void)drawRect:(NSRect)dirtyRect
@@ -1386,15 +1554,17 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
     const CGFloat badge = 11.0;
     const CGFloat bx = 6.0;
     const CGFloat by = (NSHeight(r) - badge) * 0.5;
-    if (self.status == STATUS_BLOCKED) {
-        /* Single system accent dot matching Apple's titlebar status pill */
-        const CGFloat dr = 2.6;
-        const CGFloat cx = bx + badge * 0.5;
-        const CGFloat cy = by + badge * 0.5;
-        [NSColor.controlAccentColor setFill];
-        CGContextFillEllipseInRect(ctx, CGRectMake(cx - dr, cy - dr, dr * 2.0, dr * 2.0));
-    } else {
-        status_draw_badge(ctx, CGRectMake(bx, by, badge, badge), self.status, self.progress, dark, YES, YES);
+    if (!_workingLayersActive) {
+        if (self.status == STATUS_BLOCKED) {
+            /* Single system accent dot matching Apple's titlebar status pill */
+            const CGFloat dr = 2.6;
+            const CGFloat cx = bx + badge * 0.5;
+            const CGFloat cy = by + badge * 0.5;
+            [NSColor.controlAccentColor setFill];
+            CGContextFillEllipseInRect(ctx, CGRectMake(cx - dr, cy - dr, dr * 2.0, dr * 2.0));
+        } else {
+            status_draw_badge(ctx, CGRectMake(bx, by, badge, badge), self.status, self.progress, dark, YES, YES);
+        }
     }
 
     NSDictionary *attrs = @{
@@ -1410,6 +1580,7 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 - (void)viewDidChangeEffectiveAppearance
 {
     [super viewDidChangeEffectiveAppearance];
+    [self updateWorkingLayers];
     [self setNeedsDisplay:YES];
 }
 
@@ -1456,6 +1627,7 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
         self.statusPill.label = self.statusLabelText;
         if (changed)
             [self.statusPill invalidateIntrinsicContentSize];
+        [self.statusPill updateWorkingLayers];
         [self.statusPill setNeedsDisplay:YES];
     }
 }

@@ -2,6 +2,7 @@
 #import "split-view.h"
 #import "view.h"
 
+#include <math.h>
 #include <string.h>
 
 #define LOG_MODULE "status-view"
@@ -397,6 +398,22 @@ status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
     }
 
     case STATUS_WORKING: {
+        if (progress < 0) {
+            /* Indeterminate activity: dotted circle (matching ◌ in tabs.m) so a
+             * static badge never reads as a frozen percentage. */
+            [[NSColor.labelColor colorWithAlphaComponent:0.68] setFill];
+            const CGFloat r = s * 0.32;
+            const CGFloat dr = MAX(0.62, s * 0.06);
+            const int dots = 8;
+            for (int i = 0; i < dots; i++) {
+                const CGFloat a = (CGFloat)(2.0 * M_PI * i / dots);
+                const CGFloat dx = cx + cos(a) * r;
+                const CGFloat dy = cy + sin(a) * r;
+                CGContextFillEllipseInRect(ctx, CGRectMake(dx - dr, dy - dr, dr * 2.0, dr * 2.0));
+            }
+            break;
+        }
+
         const CGFloat lw = MAX(1.25, s * 0.135);
         const CGFloat r = s * 0.38 - lw * 0.5;
         CGContextSetLineWidth(ctx, lw);
@@ -405,8 +422,7 @@ status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
         CGContextStrokePath(ctx);
 
         [[NSColor.labelColor colorWithAlphaComponent:0.74] setStroke];
-        const CGFloat frac = progress >= 0
-            ? MAX(0.08, MIN((CGFloat)progress / 100.0, 1.0)) : 0.62;
+        const CGFloat frac = MAX(0.08, MIN((CGFloat)progress / 100.0, 1.0));
         if (flipped) {
             const CGFloat start = (CGFloat)(-M_PI_2);
             CGContextAddArc(ctx, cx, cy, r, start, start + (CGFloat)(2.0 * M_PI) * frac, 0);
