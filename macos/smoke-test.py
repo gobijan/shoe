@@ -1765,7 +1765,7 @@ class Tests:
             if [r.get('splitPos') for r in rows if not r.get('separator')] != [1, 3, 0, 0]:
                 raise Failure(f'switcher: unexpected split rail positions: {rows!r}')
             if ([r.get('scope') for r in rows if not r.get('separator')] !=
-                    ['Split in current tab', 'Current terminal', '', 'Other window']):
+                    ['Split in current tab', '', '', 'Other window']):
                 raise Failure(f'switcher: unexpected scope indicators: {rows!r}')
             if rows[1].get('status') != 'working':
                 raise Failure(f'switcher: unexpected status on current row: {rows[1]!r}')
@@ -1956,6 +1956,58 @@ class Tests:
                 time.sleep(.1)
 
             for tid in (id_split, id_remote, id_col1, id_col2):
+                run(self.foot, '@', 'close', '--force', f'--id={tid}', env=dict(ENV, **env))
+
+            # Clean titles everywhere:
+            # 1) OSC 7501 session title promoted to primary title and survives status_seen()
+            # 2) Leading spinner glyphs (Claude "✳ "/"⠐ ", Gemini "◇  ") stripped
+            # 3) CLI flags in shell auto-titles stripped ("cat --foo=1 <abbr>" -> "<abbr>")
+            # 4) Grok icon detected (iconKind == 13)
+            dir_space = os.path.realpath(os.path.join(t.tmp, 'My Projects', 'app'))
+            os.makedirs(dir_space, exist_ok=True)
+            osc_agy = (
+                "printf '\\033]0;agy --conversation=4 %s\\033\\\\"
+                "\\033]7501;state=done:app=antigravity:title=R2l0IEJyYW5jaCBNYWlu\\033\\\\'; exec cat"
+                % abbr
+            )
+            id_agy = run(self.foot, '@', 'launch', '--type=tab', f'--cwd={dir_a}',
+                         '/bin/sh', '-c', osc_agy, env=dict(ENV, **env)).strip()
+            id_claude = launch_osc(dir_a, '✳ Fix auth flow')
+            id_gemini = launch_osc(dir_a, '◇  Ready (shoe)')
+            id_flags = launch_osc(dir_a, f'cat --conversation=4 {abbr}')
+            id_space = launch_osc(dir_space, f'cat {dir_space}')
+            id_posarg = launch_osc(dir_a, f'cat -R notes.txt {abbr}')
+            id_bullet = launch_osc(dir_a, '● REC')
+            id_grok = launch_osc(dir_a, 'grok · research')
+
+            # Focus id_agy so status_seen() clears STATUS_DONE while preserving "Git Branch Main"
+            run(self.foot, '@', 'focus', f'--id={id_agy}', env=dict(ENV, **env))
+            t.perform('key')
+            deadline = time.time() + TIMEOUT
+            while True:
+                st = [r for r in inspect()['rows'] if not r.get('separator')]
+                by_title = {r.get('title'): r for r in st}
+                ls_titles = {str(e['id']): e.get('title') for e in ls()}
+                if ('Git Branch Main' in by_title and
+                        by_title['Git Branch Main'].get('iconKind') == 2 and
+                        dir_a in by_title['Git Branch Main'].get('subtitle', '') and
+                        'Git Branch Main' not in by_title['Git Branch Main'].get('subtitle', '') and
+                        ls_titles.get(id_agy) == 'Git Branch Main' and
+                        'Fix auth flow' in by_title and
+                        ls_titles.get(id_claude) == 'Fix auth flow' and
+                        'Ready (shoe)' in by_title and
+                        abbr in by_title and
+                        dir_space in by_title and
+                        f'cat -R notes.txt {abbr}' in by_title and
+                        '● REC' in by_title and
+                        'grok · research' in by_title and
+                        by_title['grok · research'].get('iconKind') == 13):
+                    break
+                if time.time() > deadline or t.foot.poll() is not None:
+                    raise Failure(f'switcher: clean titles check failed: rows={st!r} ls={ls_titles!r}')
+                time.sleep(.1)
+
+            for tid in (id_agy, id_claude, id_gemini, id_flags, id_space, id_posarg, id_bullet, id_grok):
                 run(self.foot, '@', 'close', '--force', f'--id={tid}', env=dict(ENV, **env))
             _ = fourth_id
         finally:

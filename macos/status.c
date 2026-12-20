@@ -29,6 +29,10 @@ struct status {
     size_t count;
     unsigned long serial;
 
+    /* Last session title & app from root OSC 7501 reports (survives status_seen) */
+    char *session_title;
+    char *session_app;
+
     /* There was an OSC 7501 report: OSC 9;4 isn't taken any more (until a reset) */
     bool reported;
 };
@@ -91,6 +95,8 @@ status_free(struct status *status)
     for (size_t i = 0; i < status->count; i++)
         record_free(&status->records[i]);
     free(status->records);
+    free(status->session_title);
+    free(status->session_app);
     free(status);
 }
 
@@ -153,8 +159,36 @@ drop(struct status *status, bool finished)
     return any;
 }
 
+static bool
+clear_session(struct status *status)
+{
+    const bool had = status->session_title != NULL || status->session_app != NULL;
+    free(status->session_title);
+    free(status->session_app);
+    status->session_title = NULL;
+    status->session_app = NULL;
+    return had;
+}
+
+static bool
+update_session(struct status *status, const char *title, const char *app)
+{
+    bool changed = false;
+    if (title != NULL && title[0] != '\0' && !same_text(status->session_title, title)) {
+        free(status->session_title);
+        status->session_title = xstrdup(title);
+        changed = true;
+    }
+    if (app != NULL && app[0] != '\0' && !same_text(status->session_app, app)) {
+        free(status->session_app);
+        status->session_app = xstrdup(app);
+        changed = true;
+    }
+    return changed;
+}
+
 /* 'record' (its strings are the status' from now on) is what's said for its ID */
-static void
+static bool
 set(struct terminal *term, struct status *status, struct status_record *record)
 {
     struct status_record *old = find(status, record->id);
@@ -166,7 +200,7 @@ set(struct terminal *term, struct status *status, struct status_record *record)
         same_text(old->msg, record->msg))
     {
         record_free(record);
-        return;
+        return false;
     }
 
     record->serial = ++status->serial;
@@ -181,6 +215,7 @@ set(struct terminal *term, struct status *status, struct status_record *record)
     }
 
     status_changed(term, record->quiet);
+    return true;
 }
 
 /*
@@ -382,6 +417,7 @@ wayl_program_status(struct terminal *term, const char *string)
     const char *state_name = NULL, *id = "", *kind_name = NULL, *progress = NULL;
     const char *app = NULL, *title = NULL, *msg = NULL;
     bool kept = false;
+    bool session_only = false;
 
     if (strcmp(trim(report), "?") == 0) {
         answer_query(term);
@@ -421,8 +457,14 @@ wayl_program_status(struct terminal *term, const char *string)
             title = value;
         else if (strcmp(key, "msg") == 0)
             msg = value;
-        else if (strcmp(key, "foot") == 0)
-            kept = strcmp(value, "kept") == 0;  /* status_snapshot()'s */
+        else if (strcmp(key, "foot") == 0) {
+            if (strcmp(value, "kept") == 0)
+                kept = true;  /* status_snapshot()'s */
+            else if (strcmp(value, "session") == 0) {
+                kept = true;
+                session_only = true;
+            }
+        }
     }
 
     if (state_name == NULL)
@@ -439,8 +481,32 @@ wayl_program_status(struct terminal *term, const char *string)
 
         /* (A snapshot's first: there's nothing from before it) */
         status->reported = !kept;
-        if (clear(status, id))
+        bool changed = clear(status, id);
+        if (id[0] == '\0')
+            changed |= clear_session(status);
+        if (changed)
             status_changed(term, kept);
+        goto out;
+    }
+
+    if (session_only) {
+        if (app != NULL && strlen(app) > MAX_APP)
+            goto out;
+        char *title_text = NULL;
+        if (!decode_text(title != NULL ? title : "", MAX_TITLE_ENCODED, MAX_TITLE, &title_text))
+            goto out;
+        struct status *status = status_of(term, true);
+        if (status != NULL) {
+            const char *clean_app = app != NULL && is_name(app, strlen(app)) ? app : NULL;
+            const bool title_diff = !same_text(status->session_title, title_text);
+            const bool app_diff = !same_text(status->session_app, clean_app);
+            if (title_diff || app_diff) {
+                clear_session(status);
+                update_session(status, title_text, clean_app);
+                status_changed(term, true);
+            }
+        }
+        free(title_text);
         goto out;
     }
 
@@ -499,7 +565,10 @@ wayl_program_status(struct terminal *term, const char *string)
     record.app = app != NULL && is_name(app, strlen(app)) ? xstrdup(app) : NULL;
     record.title = title_text;
     record.msg = msg_text;
-    set(term, status, &record);
+    const bool session_changed = record.id[0] == '\0' &&
+        update_session(status, record.title, record.app);
+    if (!set(term, status, &record) && session_changed)
+        status_changed(term, kept);
 
 out:
     free(report);
@@ -571,7 +640,12 @@ void
 status_exited(struct terminal *term)
 {
     struct status *status = status_of(term, false);
-    if (status != NULL && drop(status, false))
+    if (status == NULL)
+        return;
+
+    bool changed = drop(status, false);
+    changed |= clear_session(status);
+    if (changed)
         status_changed(term, false);
 }
 
@@ -584,7 +658,9 @@ wayl_hard_reset(struct terminal *term)
         return;
 
     status->reported = false;
-    if (clear(status, NULL))
+    bool changed = clear(status, NULL);
+    changed |= clear_session(status);
+    if (changed)
         status_changed(term, false);
 }
 
@@ -629,9 +705,11 @@ status_to_tell(struct terminal *term, bool quiet, const char **title, char **bod
     default:           return false;
     }
 
-    /* Which terminal: its title, and what the program says */
-    const char *where = term->window_title != NULL ? term->window_title : "";
+    /* Which terminal: its session title (when a separate msg is given) or window title */
     const char *text = status.msg != NULL ? status.msg : status.title;
+    const char *where = status.msg != NULL ? status_session_title(term) : NULL;
+    if (where == NULL)
+        where = term->window_title != NULL ? term->window_title : "";
     *body = xasprintf("%s%s%s", where, where[0] != '\0' && text != NULL ? "\n" : "",
                       text != NULL ? text : "");
     return true;
@@ -640,6 +718,20 @@ status_to_tell(struct terminal *term, bool quiet, const char **title, char **bod
 /*
  * What there is
  */
+
+const char *
+status_session_title(const struct terminal *term)
+{
+    const struct status *status = status_of(term, false);
+    return status != NULL ? status->session_title : NULL;
+}
+
+const char *
+status_session_app(const struct terminal *term)
+{
+    const struct status *status = status_of(term, false);
+    return status != NULL ? status->session_app : NULL;
+}
 
 size_t
 status_records(const struct terminal *term, const struct status_record **records)
@@ -785,6 +877,9 @@ status_snapshot(const struct terminal *term)
         order[j] = idx;
     }
 
+    const char *replayed_title = NULL;
+    const char *replayed_app = NULL;
+
     for (size_t i = 0; i < count; i++) {
         const struct status_record *record = &status->records[order[i]];
 
@@ -796,6 +891,13 @@ status_snapshot(const struct terminal *term)
             else
                 append(&text, "\033]9;4;1;%d\033\\", record->progress);
             continue;
+        }
+
+        if (record->id[0] == '\0') {
+            if (record->title != NULL && record->title[0] != '\0')
+                replayed_title = record->title;
+            if (record->app != NULL && record->app[0] != '\0')
+                replayed_app = record->app;
         }
 
         append(&text, "\033]7501;state=%s", states[record->state]);
@@ -812,6 +914,17 @@ status_snapshot(const struct terminal *term)
         append(&text, ":foot=kept\033\\");
     }
     free(order);
+
+    if (status != NULL &&
+        (!same_text(replayed_title, status->session_title) ||
+         !same_text(replayed_app, status->session_app)))
+    {
+        append(&text, "\033]7501;state=none");
+        if (status->session_app != NULL)
+            append(&text, ":app=%s", status->session_app);
+        append_text(&text, "title", status->session_title);
+        append(&text, ":foot=session\033\\");
+    }
 
     return text.data;
 }

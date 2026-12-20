@@ -388,9 +388,17 @@ void status_view_focused(struct wl_window *win);
 void status_view_update(void);
 
 /* Shared refined status visuals (tabs.m, switcher.m) */
+@class CAShapeLayer;
 NSColor *status_accent_color(int state);
 void status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
                        BOOL dark, BOOL flipped, BOOL monochrome);
+BOOL status_update_working_layers(NSView *view,
+                                  CAShapeLayer *trackLayer,
+                                  CAShapeLayer *arcLayer,
+                                  CGRect badgeRect,
+                                  int state,
+                                  int progress,
+                                  BOOL visible);
 
 /*
  * Window > Show Next Waiting Terminal: the next one after the terminal
@@ -410,6 +418,15 @@ void window_backing_changed(struct wl_window *win);
  * programs set (NULL, or empty: theirs again). Kept with the layout.
  */
 void window_set_fixed_title(struct wl_window *win, const char *title);
+
+/* Strip leading spinner/status glyphs (e.g. Claude Code's "✳ " / Braille) */
+const char *window_clean_title(const char *title);
+
+/* Displayed title (without host badge): fixed_title > OSC 7501 title > cleaned window_title */
+const char *window_display_title(const struct wl_window *win);
+
+/* Reapply the window/tab title (e.g. after an OSC 7501 session title changes) */
+void window_refresh_title(struct wl_window *win);
 
 /*
  * foot @ launch: a new terminal that runs 'argv' (argc 0: the shell)

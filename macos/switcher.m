@@ -65,6 +65,7 @@ typedef NS_ENUM(NSInteger, FootSwitcherIconKind) {
     FootSwitcherIconMonitor,
     FootSwitcherIconBuild,
     FootSwitcherIconRemote,
+    FootSwitcherIconGrok,
     FootSwitcherIconCount,
 };
 
@@ -357,6 +358,8 @@ match_tool_icon(NSString *raw, FootSwitcherIconKind *out_kind, NSString **out_cl
             @"gemini-cli":   @(FootSwitcherIconGemini),
             @"codex":        @(FootSwitcherIconCodex),
             @"openai":       @(FootSwitcherIconCodex),
+            @"grok":         @(FootSwitcherIconGrok),
+            @"grok-cli":     @(FootSwitcherIconGrok),
             @"opencode":     @(FootSwitcherIconAgent),
             @"aider":        @(FootSwitcherIconAgent),
             @"amp":          @(FootSwitcherIconAgent),
@@ -1033,6 +1036,63 @@ active_terminal(void)
     return term;
 }
 
+/*
+ * Extract the trailing cwd path from shell auto-titles such as:
+ *   "agy ~/W/shoe"
+ *   "agy ~/My Projects/app"
+ *   "agy --conversation=4 ~/W/usetix-workspace"
+ *   "agy --conversation=4 ~/My Projects/app"
+ * Only skips leading option flags ("-..." tokens) between the command and the
+ * path; never swallows positional arguments (e.g. "vim -R notes.txt ~/W/shoe").
+ */
+static NSString *
+strip_shell_auto_title(NSString *title, NSString *short_cwd, NSString *program,
+                       NSString **cmd_out)
+{
+    const NSRange sp = [title rangeOfString:@" "];
+    if (sp.location == NSNotFound || sp.location == 0 || sp.location + 1 >= title.length)
+        return nil;
+
+    NSString *cmd = [title substringToIndex:sp.location];
+    if (!is_command_token(cmd))
+        return nil;
+    if (program.length > 0 && [cmd caseInsensitiveCompare:program] != NSOrderedSame)
+        return nil;
+
+    NSCharacterSet *ws = NSCharacterSet.whitespaceCharacterSet;
+    NSString *rest = [[title substringFromIndex:sp.location + 1] stringByTrimmingCharactersInSet:ws];
+    if (rest.length == 0)
+        return nil;
+
+    /* 1. Whole remainder matches cwd (preserves paths with spaces like "agy ~/My Projects/app") */
+    if (matched_path_token(rest, short_cwd, NULL) != nil) {
+        if (cmd_out != NULL)
+            *cmd_out = cmd;
+        return rest;
+    }
+
+    /* 2. Skip leading CLI flags ("-...") when the foreground program matches, then match remainder */
+    if (program.length == 0)
+        return nil;
+
+    NSString *cur = rest;
+    BOOL skipped_flag = NO;
+    while ([cur hasPrefix:@"-"]) {
+        const NSRange next_sp = [cur rangeOfString:@" "];
+        if (next_sp.location == NSNotFound || next_sp.location + 1 >= cur.length)
+            return nil;
+        cur = [[cur substringFromIndex:next_sp.location + 1] stringByTrimmingCharactersInSet:ws];
+        skipped_flag = YES;
+        if (cur.length > 0 && matched_path_token(cur, short_cwd, NULL) != nil) {
+            if (cmd_out != NULL)
+                *cmd_out = cmd;
+            return cur;
+        }
+    }
+    (void)skipped_flag;
+    return nil;
+}
+
 static NSArray<FootTerminalEntry *> *
 collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 {
@@ -1115,8 +1175,19 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
         BOOL proc_icon_matched = NO;
         NSString *program = program_and_icon_of(term, is_remote, proc_cache,
                                                 &proc_icon, &proc_icon_matched);
-        NSString *raw_title = safe_string(win->fixed_title != NULL
-                                          ? win->fixed_title : term->window_title);
+        NSString *session_title = safe_string(status_session_title(term));
+        NSString *session_app = safe_string(status_session_app(term));
+
+        NSString *raw_title;
+        BOOL used_session_title = NO;
+        if (win->fixed_title != NULL) {
+            raw_title = safe_string(win->fixed_title);
+        } else if (session_title.length > 0) {
+            raw_title = session_title;
+            used_session_title = YES;
+        } else {
+            raw_title = safe_string(window_clean_title(term->window_title));
+        }
 
         if (raw_title.length > 0)
             e.title = raw_title;
@@ -1144,8 +1215,11 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
         if (status_get(term, &status)) {
             e.status = status.state;
             e.progress = status.progress;
-            e.statusText = safe_string(status.msg != NULL ? status.msg : status.title);
-            e.statusApp = safe_string(status.app);
+            NSString *st_str = safe_string(status.msg != NULL ? status.msg : status.title);
+            if (used_session_title && status.msg == NULL && [st_str isEqualToString:e.title])
+                st_str = @"";
+            e.statusText = st_str;
+            e.statusApp = status.app != NULL ? safe_string(status.app) : session_app;
 
             switch (status.state) {
             case STATUS_BLOCKED:
@@ -1185,9 +1259,9 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
             e.status = STATUS_NONE;
             e.progress = -1;
             e.statusText = @"";
-            e.statusApp = @"";
+            e.statusApp = session_app;
             e.statusLabel = @"";
-            e.statusTokens = @[];
+            e.statusTokens = session_app.length > 0 ? @[session_app] : @[];
         }
 
         /* Resolve program/agent icon: OSC 7501 app -> local foreground process -> title -> remote/shell */
@@ -1201,21 +1275,17 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
             icon = matched_icon;
         e.iconKind = icon;
 
-        /* Split shell auto-titles like fish's "agy ~/W/s/shoe" into title + program for a clean 2-line rhythm */
-        if (win->fixed_title == NULL && e.title.length > 0 && short_cwd.length > 0) {
-            const NSRange sp = [e.title rangeOfString:@" "];
-            if (sp.location != NSNotFound && sp.location > 0 && sp.location + 1 < e.title.length) {
-                NSString *cmd = [e.title substringToIndex:sp.location];
-                NSString *rest = [[e.title substringFromIndex:sp.location + 1]
-                    stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-                if (is_command_token(cmd) &&
-                    matched_path_token(rest, short_cwd, NULL) != nil &&
-                    (e.program.length == 0 || [cmd caseInsensitiveCompare:e.program] == NSOrderedSame))
-                {
-                    e.title = rest;
-                    if (e.program.length == 0)
-                        e.program = cmd;
-                }
+        /* Split shell auto-titles like fish's "agy ~/W/s/shoe" or
+         * "agy --conversation=4 ~/W/usetix-workspace" into a clean path title */
+        if (win->fixed_title == NULL && !used_session_title &&
+            e.title.length > 0 && short_cwd.length > 0)
+        {
+            NSString *cmd = nil;
+            NSString *path_title = strip_shell_auto_title(e.title, short_cwd, e.program, &cmd);
+            if (path_title != nil) {
+                e.title = path_title;
+                if (e.program.length == 0 && cmd != nil)
+                    e.program = cmd;
             }
         }
 
@@ -1260,11 +1330,11 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
         if (show_cwd)
             [sub addObject:e.shortCwd];
 
+        const BOOL has_distinct_icon =
+            e.iconKind != FootSwitcherIconShell && e.iconKind != FootSwitcherIconRemote;
         const BOOL show_prog = e.program.length > 0 &&
             !title_has_word(e.title, e.program) &&
-            (e.statusText.length == 0 ||
-             e.iconKind == FootSwitcherIconShell ||
-             e.iconKind == FootSwitcherIconRemote);
+            (!has_distinct_icon || (e.statusText.length == 0 && !show_cwd));
         if (show_prog)
             [sub addObject:e.program];
 
@@ -1376,120 +1446,18 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 
 - (void)updateWorkingLayers
 {
-    const BOOL active = self.status == STATUS_WORKING &&
-        self.label.length > 0 &&
-        !self.hidden &&
-        self.window != nil &&
-        self.layer != nil &&
-        NSWidth(self.bounds) > 0 &&
-        NSHeight(self.bounds) > 0 &&
-        !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-
-    const BOOL toggled = (active != _workingLayersActive);
-    _workingLayersActive = active;
-
-    if (!active) {
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        _trackLayer.hidden = YES;
-        _arcLayer.hidden = YES;
-        [_arcLayer removeAnimationForKey:@"spin"];
-        [_arcLayer removeAnimationForKey:@"pulse"];
-        [CATransaction commit];
-        if (toggled)
-            [self setNeedsDisplay:YES];
-        return;
-    }
-
-    if (self.layer != nil) {
-        if (_trackLayer.superlayer != self.layer)
-            [self.layer addSublayer:_trackLayer];
-        if (_arcLayer.superlayer != self.layer)
-            [self.layer addSublayer:_arcLayer];
-    }
-
-    const CGFloat scale = self.window.backingScaleFactor > 0
-        ? self.window.backingScaleFactor : 2.0;
     const CGFloat badge = 11.0;
     const CGFloat bx = 6.0;
     const CGFloat by = (NSHeight(self.bounds) - badge) * 0.5;
-    const CGFloat lw = MAX(1.25, badge * 0.135);
-    const CGFloat r = badge * 0.38 - lw * 0.5;
-    const CGFloat c = badge * 0.5;
-
-    __block CGColorRef trackColor = NULL;
-    __block CGColorRef arcColor = NULL;
-    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        trackColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.20].CGColor);
-        arcColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.78].CGColor);
-    }];
-
-    const BOOL indeterminate = (self.progress < 0);
-    const CGFloat frac = indeterminate
-        ? 0.28 : MAX(0.08, MIN((CGFloat)self.progress / 100.0, 1.0));
-    const CGFloat start = (CGFloat)(-M_PI_2);
-
-    CGMutablePathRef trackPath = CGPathCreateMutable();
-    CGPathAddArc(trackPath, NULL, c, c, r, 0, (CGFloat)(2.0 * M_PI), false);
-
-    CGMutablePathRef arcPath = CGPathCreateMutable();
-    CGPathAddArc(arcPath, NULL, c, c, r, start, start + (CGFloat)(2.0 * M_PI) * frac, false);
-
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-
-    _trackLayer.contentsScale = scale;
-    _trackLayer.bounds = CGRectMake(0, 0, badge, badge);
-    _trackLayer.position = CGPointMake(bx + c, by + c);
-    _trackLayer.lineWidth = lw;
-    _trackLayer.strokeColor = trackColor;
-    _trackLayer.path = trackPath;
-    _trackLayer.hidden = NO;
-
-    _arcLayer.contentsScale = scale;
-    _arcLayer.bounds = CGRectMake(0, 0, badge, badge);
-    _arcLayer.position = CGPointMake(bx + c, by + c);
-    _arcLayer.lineWidth = lw;
-    _arcLayer.strokeColor = arcColor;
-    _arcLayer.path = arcPath;
-    _arcLayer.hidden = NO;
-
-    [CATransaction commit];
-
-    CGPathRelease(trackPath);
-    CGPathRelease(arcPath);
-    CGColorRelease(trackColor);
-    CGColorRelease(arcColor);
-
-    if (indeterminate) {
-        if ([_arcLayer animationForKey:@"spin"] == nil) {
-            CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-            spin.fromValue = @0.0;
-            spin.toValue = @(2.0 * M_PI);
-            spin.duration = 1.05;
-            spin.repeatCount = HUGE_VALF;
-            spin.removedOnCompletion = NO;
-            [_arcLayer addAnimation:spin forKey:@"spin"];
-        }
-    } else {
-        [_arcLayer removeAnimationForKey:@"spin"];
-    }
-
-    if ([_arcLayer animationForKey:@"pulse"] == nil) {
-        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        pulse.fromValue = @0.95;
-        pulse.toValue = @0.48;
-        pulse.duration = 1.35;
-        pulse.autoreverses = YES;
-        pulse.repeatCount = HUGE_VALF;
-        pulse.removedOnCompletion = NO;
-        pulse.timingFunction = [CAMediaTimingFunction
-            functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [_arcLayer addAnimation:pulse forKey:@"pulse"];
-    }
-
-    if (toggled)
+    const CGRect badgeRect = NSWidth(self.bounds) > 0 && NSHeight(self.bounds) > 0
+        ? CGRectMake(bx, by, badge, badge) : CGRectZero;
+    const BOOL active = status_update_working_layers(
+        self, _trackLayer, _arcLayer, badgeRect,
+        self.status, self.progress, self.label.length > 0);
+    if (active != _workingLayersActive) {
+        _workingLayersActive = active;
         [self setNeedsDisplay:YES];
+    }
 }
 
 - (void)layout
@@ -1555,16 +1523,7 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
     const CGFloat bx = 6.0;
     const CGFloat by = (NSHeight(r) - badge) * 0.5;
     if (!_workingLayersActive) {
-        if (self.status == STATUS_BLOCKED) {
-            /* Single system accent dot matching Apple's titlebar status pill */
-            const CGFloat dr = 2.6;
-            const CGFloat cx = bx + badge * 0.5;
-            const CGFloat cy = by + badge * 0.5;
-            [NSColor.controlAccentColor setFill];
-            CGContextFillEllipseInRect(ctx, CGRectMake(cx - dr, cy - dr, dr * 2.0, dr * 2.0));
-        } else {
-            status_draw_badge(ctx, CGRectMake(bx, by, badge, badge), self.status, self.progress, dark, YES, YES);
-        }
+        status_draw_badge(ctx, CGRectMake(bx, by, badge, badge), self.status, self.progress, dark, YES, NO);
     }
 
     NSDictionary *attrs = @{
@@ -1637,21 +1596,10 @@ collect_entries(NSMutableDictionary<NSNumber *, FootProcInfo *> *proc_cache)
 static NSImage *
 scope_symbol_image(FootSwitcherScope scope)
 {
-    static NSImage *current_img;
     static NSImage *split_img;
     static NSImage *window_img;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSImageSymbolConfiguration *cur_cfg = [NSImageSymbolConfiguration
-            configurationWithPointSize:5.5 weight:NSFontWeightRegular];
-        NSImage *c = [NSImage imageWithSystemSymbolName:@"circle.fill"
-                               accessibilityDescription:nil];
-        if (c != nil) {
-            NSImage *configured = [c imageWithSymbolConfiguration:cur_cfg];
-            current_img = configured != nil ? configured : c;
-            current_img.template = YES;
-        }
-
         NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
             configurationWithPointSize:11 weight:NSFontWeightRegular];
 
@@ -1673,7 +1621,6 @@ scope_symbol_image(FootSwitcherScope scope)
     });
 
     switch (scope) {
-    case FootSwitcherScopeCurrent: return current_img;
     case FootSwitcherScopeSplit:   return split_img;
     case FootSwitcherScopeWindow:  return window_img;
     default:                       return nil;
@@ -1926,6 +1873,10 @@ icon_palette(FootSwitcherIconKind kind, CGFloat top[4], CGFloat bottom[4])
         top[0] = 0.36; top[1] = 0.44; top[2] = 0.60; top[3] = 1.0;
         bottom[0] = 0.24; bottom[1] = 0.30; bottom[2] = 0.44; bottom[3] = 1.0;
         break;
+    case FootSwitcherIconGrok:
+        top[0] = 0.20; top[1] = 0.21; top[2] = 0.24; top[3] = 1.0;
+        bottom[0] = 0.10; bottom[1] = 0.11; bottom[2] = 0.13; bottom[3] = 1.0;
+        break;
     case FootSwitcherIconShell:
     default:
         top[0] = 0.24; top[1] = 0.25; top[2] = 0.29; top[3] = 1.0;
@@ -1995,6 +1946,19 @@ draw_custom_agent_glyph(CGContextRef ctx, FootSwitcherIconKind kind, CGFloat cx,
             CGContextStrokePath(ctx);
         }
         CGContextFillEllipseInRect(ctx, CGRectMake(cx - 1.6, cy - 1.6, 3.2, 3.2));
+        break;
+    }
+    case FootSwitcherIconGrok: {
+        /* Open orbital ring crossed by a clean diagonal slash */
+        CGContextSetLineWidth(ctx, 1.7);
+        const CGFloat r = 4.8;
+        CGContextAddArc(ctx, cx, cy, r, (CGFloat)(-0.18 * M_PI), (CGFloat)(1.52 * M_PI), 0);
+        CGContextStrokePath(ctx);
+
+        CGContextSetLineWidth(ctx, 1.85);
+        CGContextMoveToPoint(ctx, cx - 5.1, cy + 4.9);
+        CGContextAddLineToPoint(ctx, cx + 5.1, cy - 4.9);
+        CGContextStrokePath(ctx);
         break;
     }
     default:
@@ -2098,7 +2062,8 @@ draw_custom_agent_glyph(CGContextRef ctx, FootSwitcherIconKind kind, CGFloat cx,
     if (self.iconKind == FootSwitcherIconClaude ||
         self.iconKind == FootSwitcherIconAntigravity ||
         self.iconKind == FootSwitcherIconGemini ||
-        self.iconKind == FootSwitcherIconCodex)
+        self.iconKind == FootSwitcherIconCodex ||
+        self.iconKind == FootSwitcherIconGrok)
     {
         draw_custom_agent_glyph(ctx, self.iconKind, cx, cy);
     } else if (self.iconKind == FootSwitcherIconShell) {

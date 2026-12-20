@@ -789,6 +789,95 @@ test_status(const char *name, const char *input, size_t count,
     free_term(term);
 }
 
+static void
+test_status_session(void)
+{
+    tests++;
+    struct terminal *term = new_term(20, 6);
+
+    /* Root OSC 7501 title & app survive status_seen() and snapshot roundtrip */
+    const char *in =
+        "\033]7501;state=done:app=antigravity:title=R2l0IEJyYW5jaCBNYWlu\033\\"
+        "\033]7501;state=working:id=sub:title=U3VidGFzaw==\033\\";
+    feed(term, in, strlen(in));
+
+    if (!same_str(status_session_title(term), "Git Branch Main") ||
+        !same_str(status_session_app(term), "antigravity"))
+    {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: got title='%s' app='%s'\n",
+                status_session_title(term) != NULL ? status_session_title(term) : "",
+                status_session_app(term) != NULL ? status_session_app(term) : "");
+        free_term(term);
+        return;
+    }
+
+    status_seen(term);
+    if (!same_str(status_session_title(term), "Git Branch Main") ||
+        !same_str(status_session_app(term), "antigravity"))
+    {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: lost after status_seen\n");
+        free_term(term);
+        return;
+    }
+
+    /* Snapshot preserves session_title & session_app even after root record is seen */
+    char *snap = status_snapshot(term);
+    struct terminal *re = new_term(20, 6);
+    feed(re, snap, strlen(snap));
+    free(snap);
+    if (!same_str(status_session_title(re), "Git Branch Main") ||
+        !same_str(status_session_app(re), "antigravity"))
+    {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: lost across snapshot\n");
+    }
+    free_term(re);
+
+    /* Shell prompt (OSC 133;A) clears session title & app — and snapshot must
+     * NOT resurrect them even if a DONE record with title/app still exists. */
+    feed(term, "\033]7501;state=done:app=antigravity:title=R2l0IEJyYW5jaCBNYWlu\033\\"
+               "\033]133;A\033\\",
+         strlen("\033]7501;state=done:app=antigravity:title=R2l0IEJyYW5jaCBNYWlu\033\\"
+                "\033]133;A\033\\"));
+    if (status_session_title(term) != NULL || status_session_app(term) != NULL) {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: not cleared on prompt\n");
+    }
+    snap = status_snapshot(term);
+    re = new_term(20, 6);
+    feed(re, snap, strlen(snap));
+    free(snap);
+    if (status_session_title(re) != NULL || status_session_app(re) != NULL) {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: resurrected across snapshot after prompt\n");
+    }
+    free_term(re);
+
+    /* Subtask clear must not wipe root session title; root clear and RIS must */
+    const char *sub = "\033]7501;state=working:app=antigravity:title=R2l0IEJyYW5jaCBNYWlu\033\\"
+                      "\033]7501;state=clear:id=sub\033\\";
+    feed(term, sub, strlen(sub));
+    if (!same_str(status_session_title(term), "Git Branch Main")) {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: cleared by subtask clear\n");
+    }
+    feed(term, "\033]7501;state=clear\033\\", strlen("\033]7501;state=clear\033\\"));
+    if (status_session_title(term) != NULL || status_session_app(term) != NULL) {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: not cleared on root clear\n");
+    }
+    feed(term, sub, strlen(sub));
+    feed(term, "\033c", 2);
+    if (status_session_title(term) != NULL || status_session_app(term) != NULL) {
+        failures++;
+        fprintf(stderr, "FAIL: status_session: not cleared on RIS\n");
+    }
+
+    free_term(term);
+}
+
 /* Asked whether it knows the programs' reports (OSC 7501 ; ?), the terminal answers */
 static void
 test_status_query(const char *terminator)
@@ -1602,6 +1691,7 @@ main(int argc, char *argv[])
                 "\033]9;4;1;30" ST REPORT("state=done:id=a"), 1, STATUS_DONE, -1, NULL);
     test_status_query(ST);
     test_status_query("\a");
+    test_status_session();
     test_status("OSC 9: the other ones aren't progress", "\033]9;1;30" ST "\033]9;9;/tmp" ST,
                 0, STATUS_NONE, -1, NULL);
 #undef REPORT

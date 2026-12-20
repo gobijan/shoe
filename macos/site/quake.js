@@ -1,6 +1,6 @@
 /* Shared interactive Quake Terminal overlay for Shoe landing page & docs */
 (function () {
-  var VERSION = '1.2.1';
+  var VERSION = '1.2.2';
   var siteRoot = document.body.getAttribute('data-site-root') || '';
 
   function detectLocation() {

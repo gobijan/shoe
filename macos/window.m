@@ -884,6 +884,110 @@ wayl_win_request_frame(struct wl_window *win)
     [view_of(win) requestFrame];
 }
 
+static size_t
+utf8_next(const char *s, uint32_t *cp)
+{
+    const uint8_t c = (uint8_t)s[0];
+    if (c == 0)
+        return 0;
+    if (c < 0x80) {
+        *cp = c;
+        return 1;
+    }
+
+    size_t len;
+    uint32_t v;
+    if ((c & 0xe0) == 0xc0)      { len = 2; v = c & 0x1f; }
+    else if ((c & 0xf0) == 0xe0) { len = 3; v = c & 0x0f; }
+    else if ((c & 0xf8) == 0xf0) { len = 4; v = c & 0x07; }
+    else return 0;
+
+    for (size_t i = 1; i < len; i++) {
+        const uint8_t b = (uint8_t)s[i];
+        if ((b & 0xc0) != 0x80)
+            return 0;
+        v = (v << 6) | (b & 0x3f);
+    }
+    *cp = v;
+    return len;
+}
+
+static bool
+is_title_spinner_glyph(uint32_t cp)
+{
+    /* Braille spinner frames (Claude Code, Codex, Gemini, ora, etc.) */
+    if (cp >= 0x2800 && cp <= 0x28ff)
+        return true;
+
+    switch (cp) {
+    case 0x23f3: /* ⏳ */
+    case 0x25cc: /* ◌ */
+    case 0x25c7: /* ◇ (Gemini CLI) */
+    case 0x25d0: /* ◐ */
+    case 0x25d1: /* ◑ */
+    case 0x25d2: /* ◒ */
+    case 0x25d3: /* ◓ */
+    case 0x270b: /* ✋ (Gemini CLI) */
+    case 0x2722: /* ✢ */
+    case 0x2726: /* ✦ (Gemini CLI) */
+    case 0x2727: /* ✧ */
+    case 0x2733: /* ✳ (Claude Code) */
+    case 0x2734: /* ✴ */
+    case 0x2736: /* ✶ */
+    case 0x273b: /* ✻ */
+    case 0x273d: /* ✽ */
+        return true;
+    default:
+        return false;
+    }
+}
+
+const char *
+window_clean_title(const char *title)
+{
+    if (title == NULL || title[0] == '\0')
+        return title;
+
+    const char *p = title;
+    while (*p == ' ')
+        p++;
+
+    uint32_t cp = 0;
+    const size_t n = utf8_next(p, &cp);
+    if (n == 0 || !is_title_spinner_glyph(cp))
+        return title;
+
+    p += n;
+    /* Optional emoji variation selector U+FE0F */
+    uint32_t next_cp = 0;
+    const size_t vn = utf8_next(p, &next_cp);
+    if (vn > 0 && next_cp == 0xfe0f)
+        p += vn;
+
+    if (*p != ' ')
+        return title;
+    while (*p == ' ')
+        p++;
+    return *p != '\0' ? p : title;
+}
+
+const char *
+window_display_title(const struct wl_window *win)
+{
+    if (win == NULL)
+        return "Shoe";
+    if (win->fixed_title != NULL)
+        return win->fixed_title;
+    if (win->term != NULL) {
+        const char *session = status_session_title(win->term);
+        if (session != NULL && session[0] != '\0')
+            return session;
+        if (win->term->window_title != NULL)
+            return window_clean_title(win->term->window_title);
+    }
+    return "Shoe";
+}
+
 void
 wayl_win_set_title(struct wl_window *win, const char *title)
 {
@@ -894,20 +998,26 @@ wayl_win_set_title(struct wl_window *win, const char *title)
     const char *host = win->term != NULL ? session_link_host(win->term->session) : NULL;
     NSString *badge = host != NULL ? connections_badge([NSString stringWithUTF8String:host]) : nil;
 
-    /* View > Change Title */
-    if (win->fixed_title != NULL)
+    /* Priority: manual fixed_title > OSC 7501 session_title > cleaned program title */
+    if (win->fixed_title != NULL) {
         title = win->fixed_title;
+    } else {
+        const char *session = win->term != NULL ? status_session_title(win->term) : NULL;
+        if (session != NULL && session[0] != '\0')
+            title = session;
+        else if (title != NULL)
+            title = window_clean_title(title);
+    }
 
     char *before = win->title;
     win->title = badge != nil ? xasprintf("%s — %s", badge.UTF8String, title) : xstrdup(title);
     title = win->title;
 
+    const bool changed = before == NULL || strcmp(before, title) != 0;
+
     /* foot @ events */
-    if (win->term != NULL && win->term->window == win &&
-        (before == NULL || strcmp(before, title) != 0))
-    {
+    if (win->term != NULL && win->term->window == win && changed)
         control_title_changed(win->term);
-    }
     free(before);
 
     /* The window's title is its focused pane's */
@@ -915,8 +1025,23 @@ wayl_win_set_title(struct wl_window *win, const char *title)
     if (splits != nil && splits.focused != win)
         return;
 
+    NSWindow *nswin = nswindow_of(win);
+    if (nswin == nil)
+        return;
     NSString *str = [NSString stringWithUTF8String:title];
-    nswindow_of(win).title = str != nil ? str : @"Shoe";
+    NSString *final_title = str != nil ? str : @"Shoe";
+    if (![nswin.title isEqualToString:final_title])
+        nswin.title = final_title;
+}
+
+void
+window_refresh_title(struct wl_window *win)
+{
+    if (win == NULL || win->nswindow == NULL)
+        return;
+
+    const char *current = win->term != NULL ? win->term->window_title : NULL;
+    wayl_win_set_title(win, current != NULL ? current : "Shoe");
 }
 
 void

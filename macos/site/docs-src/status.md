@@ -23,7 +23,7 @@ Long-running builds, tests, and coding agents often run in background tabs or ev
 Any script or coding agent can report status directly from the CLI:
 
 ```sh
-shoe @ status working "Building release"
+shoe @ status working --title="Fix auth flow" "Building release"
 shoe @ status working --progress=65 "Running tests (13/20)"
 shoe @ status blocked --kind=permission "Approve file write?"
 shoe @ status blocked --kind=question "Which branch?"
@@ -55,7 +55,7 @@ Either `ST` (`\x1b\\`) or `BEL` (`\x07`) terminates the sequence.
 | `kind` | `permission`, `question`, `auth` | Optional sub-type when `state=blocked`. |
 | `progress` | Integer `0`–`100` | Optional completion percentage when `state=working` or `state=blocked`. |
 | `app` | `[A-Za-z0-9_.+-]+` (max 32 chars) | Optional application identifier. |
-| `title` | Base64-encoded single-line UTF-8 (max 192 bytes decoded) | Optional short title. |
+| `title` | Base64-encoded single-line UTF-8 (max 192 bytes decoded) | Optional session/task title. On the root record (empty `id`), Shoe shows it as the tab, window, and Switch Terminal title until the next shell prompt (`OSC 133;A`), program exit, or root `clear` (unless overridden by a manual title). |
 | `msg` | Base64-encoded single-line UTF-8 (max 2048 bytes decoded) | Optional human-readable message shown in notifications and `shoe @ ls`. |
 
 ### Capability query

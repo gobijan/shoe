@@ -368,7 +368,7 @@ matches(const struct terminal *term, NSString *field, NSRegularExpression *regex
     if ([field isEqualToString:@"id"])
         value = [NSString stringWithFormat:@"%u", win->control_id];
     else if ([field isEqualToString:@"title"])
-        value = string(win->fixed_title != NULL ? win->fixed_title : term->window_title);
+        value = string(window_display_title(win));
     else if ([field isEqualToString:@"cwd"])
         value = string(term->cwd);
     else if ([field isEqualToString:@"program"])
@@ -529,7 +529,7 @@ ls(NSMutableArray<NSString *> *args)
         entry[@"window"] = @(((__bridge NSWindow *)win->nswindow).windowNumber);
         entry[@"focused"] = term == focused ? @YES : @NO;
         entry[@"self"] = term == control.caller ? @YES : @NO;
-        entry[@"title"] = string(win->fixed_title != NULL ? win->fixed_title : term->window_title);
+        entry[@"title"] = string(window_display_title(win));
         entry[@"cwd"] = string(term->cwd);
         entry[@"program"] = program_of(term);
         entry[@"columns"] = @(term->cols);
@@ -773,6 +773,26 @@ set_status(NSMutableArray<NSString *> *args)
                     @"status: %@: it's --kind=permission, question or auth", option]);
             }
             [report appendFormat:@":kind=%@", kind];
+        } else if ([option hasPrefix:@"--title="]) {
+            NSString *title = [option substringFromIndex:8];
+            if (title.length == 0)
+                return failed(@"status: --title= needs a title");
+            NSData *bytes = [title dataUsingEncoding:NSUTF8StringEncoding];
+            if (bytes.length > 192)
+                return failed(@"status: the title is too long (192 bytes at most)");
+            /* Reject C0, DEL and C1 control characters (matching status.c is_text(),
+             * while allowing Unicode format chars such as Emoji ZWJ sequences). */
+            static NSCharacterSet *ctrl;
+            static dispatch_once_t once;
+            dispatch_once(&once, ^{
+                NSMutableCharacterSet *set = [NSMutableCharacterSet
+                    characterSetWithRange:NSMakeRange(0x00, 0x20)];
+                [set addCharactersInRange:NSMakeRange(0x7f, 0x21)];
+                ctrl = [set copy];
+            });
+            if ([title rangeOfCharacterFromSet:ctrl].location != NSNotFound)
+                return failed(@"status: the title is one line");
+            [report appendFormat:@":title=%@", [bytes base64EncodedStringWithOptions:0]];
         } else
             return failed([NSString stringWithFormat:@"status: %@: unknown option", option]);
     }
@@ -1386,8 +1406,7 @@ control_title_changed(struct terminal *term)
         return;
 
     const struct wl_window *win = term->window;
-    event(term, @"title", @{
-        @"title": string(win->fixed_title != NULL ? win->fixed_title : term->window_title)});
+    event(term, @"title", @{@"title": string(window_display_title(win))});
 }
 
 void

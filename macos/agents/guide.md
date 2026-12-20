@@ -75,7 +75,8 @@ The user may be in another tab, or another application. Say where you
 are: your tab shows it, and when you wait for them, the Dock counts it
 and they're notified.
 
-    shoe @ status working Running the tests          # --progress=40: how far
+    shoe @ status working --title="Fix auth flow" Running the tests
+    shoe @ status working --progress=40 Running the tests
     shoe @ status blocked --kind=question Which branch do you want?
     shoe @ status done The tests pass
     shoe @ status error The build fails

@@ -177,13 +177,38 @@ make_title_label(void)
     return label;
 }
 
-/* Crisp vector status badge for a tab (no raw Unicode glyphs, no idle animation) */
+/* Crisp vector status badge for a tab (GPU-only spinner while working; 0 idle wakeups) */
 @interface FootTabStatusBadge : NSView
 @property (nonatomic) enum status_state status;
 @property (nonatomic) int progress;
+- (void)updateWorkingLayers;
 @end
 
-@implementation FootTabStatusBadge
+@implementation FootTabStatusBadge {
+    CAShapeLayer *_trackLayer;
+    CAShapeLayer *_arcLayer;
+    BOOL _workingLayersActive;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self == nil)
+        return nil;
+
+    self.wantsLayer = YES;
+
+    _trackLayer = [CAShapeLayer layer];
+    _trackLayer.fillColor = nil;
+    _trackLayer.hidden = YES;
+
+    _arcLayer = [CAShapeLayer layer];
+    _arcLayer.fillColor = nil;
+    _arcLayer.lineCap = kCALineCapRound;
+    _arcLayer.hidden = YES;
+
+    return self;
+}
 
 - (BOOL)isFlipped
 {
@@ -195,9 +220,44 @@ make_title_label(void)
     return NSMakeSize(12.0, 12.0);
 }
 
+- (void)updateWorkingLayers
+{
+    const BOOL active = status_update_working_layers(
+        self, _trackLayer, _arcLayer, NSRectToCGRect(self.bounds),
+        self.status, self.progress, YES);
+    if (active != _workingLayersActive) {
+        _workingLayersActive = active;
+        [self setNeedsDisplay:YES];
+    }
+}
+
+- (void)layout
+{
+    [super layout];
+    [self updateWorkingLayers];
+}
+
+- (void)setHidden:(BOOL)hidden
+{
+    [super setHidden:hidden];
+    [self updateWorkingLayers];
+}
+
+- (void)viewDidMoveToWindow
+{
+    [super viewDidMoveToWindow];
+    [self updateWorkingLayers];
+}
+
+- (void)viewDidChangeBackingProperties
+{
+    [super viewDidChangeBackingProperties];
+    [self updateWorkingLayers];
+}
+
 - (void)drawRect:(NSRect)dirtyRect
 {
-    if (self.status == STATUS_NONE || self.status == STATUS_IDLE)
+    if (self.status == STATUS_NONE || self.status == STATUS_IDLE || _workingLayersActive)
         return;
 
     CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
@@ -207,12 +267,13 @@ make_title_label(void)
     NSAppearanceName match = [self.effectiveAppearance bestMatchFromAppearancesWithNames:@[
         NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
     const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
-    status_draw_badge(ctx, NSRectToCGRect(self.bounds), self.status, self.progress, dark, YES, YES);
+    status_draw_badge(ctx, NSRectToCGRect(self.bounds), self.status, self.progress, dark, YES, NO);
 }
 
 - (void)viewDidChangeEffectiveAppearance
 {
     [super viewDidChangeEffectiveAppearance];
+    [self updateWorkingLayers];
     [self setNeedsDisplay:YES];
 }
 
@@ -303,6 +364,7 @@ make_title_label(void)
     _badge.status = status;
     _badge.progress = progress;
     _badge.hidden = !showBadge;
+    [_badge updateWorkingLayers];
     if (badgeChanged)
         [_badge setNeedsDisplay:YES];
 

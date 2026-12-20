@@ -9,7 +9,7 @@
 
 is_macos = host_machine.system() == 'darwin'
 langs = is_macos ? ['c', 'objc'] : ['c']
-shoe_version = '1.2.1'
+shoe_version = '1.2.2'
 
 if is_macos
   add_languages('objc', native: false)

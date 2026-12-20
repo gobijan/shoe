@@ -2,6 +2,8 @@
 #import "split-view.h"
 #import "view.h"
 
+#import <QuartzCore/QuartzCore.h>
+
 #include <math.h>
 #include <string.h>
 
@@ -251,6 +253,7 @@ status_changed(struct terminal *term, bool quiet)
     if (win == NULL)
         return;
 
+    window_refresh_title(win);
     control_status(term);
 
     const struct seat *seat = app_seat();
@@ -348,12 +351,9 @@ status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
         NSColor *ink = monochrome
             ? [NSColor.labelColor colorWithAlphaComponent:0.60]
             : status_accent_color(STATUS_DONE);
-        [ink setStroke];
-        CGContextSetLineWidth(ctx, MAX(1.5, s * 0.165));
-        CGContextMoveToPoint(ctx, cx - s * 0.34, cy + ydir * (s * 0.02));
-        CGContextAddLineToPoint(ctx, cx - s * 0.08, cy + ydir * (s * 0.28));
-        CGContextAddLineToPoint(ctx, cx + s * 0.36, cy - ydir * (s * 0.24));
-        CGContextStrokePath(ctx);
+        const CGFloat r = s * 0.23;
+        [ink setFill];
+        CGContextFillEllipseInRect(ctx, CGRectMake(cx - r, cy - r, r * 2.0, r * 2.0));
         break;
     }
 
@@ -390,8 +390,8 @@ status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
     case STATUS_BLOCKED: {
         NSColor *ink = monochrome
             ? [NSColor.labelColor colorWithAlphaComponent:0.82]
-            : status_accent_color(STATUS_BLOCKED);
-        const CGFloat r = s * 0.22;  /* Quiet ~5pt dot, clearly smaller than traffic lights */
+            : NSColor.controlAccentColor;
+        const CGFloat r = s * 0.23;
         [ink setFill];
         CGContextFillEllipseInRect(ctx, CGRectMake(cx - r, cy - r, r * 2.0, r * 2.0));
         break;
@@ -441,4 +441,119 @@ status_draw_badge(CGContextRef ctx, CGRect rect, int state, int progress,
     }
 
     CGContextRestoreGState(ctx);
+}
+
+BOOL
+status_update_working_layers(NSView *view,
+                             CAShapeLayer *trackLayer,
+                             CAShapeLayer *arcLayer,
+                             CGRect badgeRect,
+                             int state,
+                             int progress,
+                             BOOL visible)
+{
+    const CGFloat s = MIN(CGRectGetWidth(badgeRect), CGRectGetHeight(badgeRect));
+    const BOOL active = (enum status_state)state == STATUS_WORKING &&
+        visible &&
+        !view.hidden &&
+        view.window != nil &&
+        view.layer != nil &&
+        s > 0 &&
+        !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+
+    if (!active) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        trackLayer.hidden = YES;
+        arcLayer.hidden = YES;
+        [arcLayer removeAnimationForKey:@"spin"];
+        [arcLayer removeAnimationForKey:@"pulse"];
+        [CATransaction commit];
+        return NO;
+    }
+
+    if (trackLayer.superlayer != view.layer)
+        [view.layer addSublayer:trackLayer];
+    if (arcLayer.superlayer != view.layer)
+        [view.layer addSublayer:arcLayer];
+
+    const CGFloat scale = view.window.backingScaleFactor > 0
+        ? view.window.backingScaleFactor : 2.0;
+    const CGFloat lw = MAX(1.25, s * 0.135);
+    const CGFloat r = s * 0.38 - lw * 0.5;
+    const CGFloat c = s * 0.5;
+    const CGPoint pos = CGPointMake(CGRectGetMidX(badgeRect), CGRectGetMidY(badgeRect));
+
+    __block CGColorRef trackColor = NULL;
+    __block CGColorRef arcColor = NULL;
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        trackColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.20].CGColor);
+        arcColor = CGColorRetain([NSColor.labelColor colorWithAlphaComponent:0.78].CGColor);
+    }];
+
+    const BOOL indeterminate = (progress < 0);
+    const CGFloat frac = indeterminate
+        ? 0.28 : MAX(0.08, MIN((CGFloat)progress / 100.0, 1.0));
+    const CGFloat start = (CGFloat)(-M_PI_2);
+
+    CGMutablePathRef trackPath = CGPathCreateMutable();
+    CGPathAddArc(trackPath, NULL, c, c, r, 0, (CGFloat)(2.0 * M_PI), false);
+
+    CGMutablePathRef arcPath = CGPathCreateMutable();
+    CGPathAddArc(arcPath, NULL, c, c, r, start, start + (CGFloat)(2.0 * M_PI) * frac, false);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    trackLayer.contentsScale = scale;
+    trackLayer.bounds = CGRectMake(0, 0, s, s);
+    trackLayer.position = pos;
+    trackLayer.lineWidth = lw;
+    trackLayer.strokeColor = trackColor;
+    trackLayer.path = trackPath;
+    trackLayer.hidden = NO;
+
+    arcLayer.contentsScale = scale;
+    arcLayer.bounds = CGRectMake(0, 0, s, s);
+    arcLayer.position = pos;
+    arcLayer.lineWidth = lw;
+    arcLayer.strokeColor = arcColor;
+    arcLayer.path = arcPath;
+    arcLayer.hidden = NO;
+
+    [CATransaction commit];
+
+    CGPathRelease(trackPath);
+    CGPathRelease(arcPath);
+    CGColorRelease(trackColor);
+    CGColorRelease(arcColor);
+
+    if (indeterminate) {
+        if ([arcLayer animationForKey:@"spin"] == nil) {
+            CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+            spin.fromValue = @0.0;
+            spin.toValue = @(2.0 * M_PI);
+            spin.duration = 1.05;
+            spin.repeatCount = HUGE_VALF;
+            spin.removedOnCompletion = NO;
+            [arcLayer addAnimation:spin forKey:@"spin"];
+        }
+    } else {
+        [arcLayer removeAnimationForKey:@"spin"];
+    }
+
+    if ([arcLayer animationForKey:@"pulse"] == nil) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @0.95;
+        pulse.toValue = @0.48;
+        pulse.duration = 1.35;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        pulse.removedOnCompletion = NO;
+        pulse.timingFunction = [CAMediaTimingFunction
+            functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [arcLayer addAnimation:pulse forKey:@"pulse"];
+    }
+
+    return YES;
 }

@@ -86,6 +86,15 @@ bool status_get(const struct terminal *term, struct status_record *status);
 size_t status_records(const struct terminal *term, const struct status_record **records);
 
 /*
+ * The running program's last reported session title and app (from root
+ * OSC 7501 reports). Survives status_seen() and idle reports until the
+ * program exits, returns to the shell prompt (OSC 133;A), clears its
+ * root status, or resets. NULL if none.
+ */
+const char *status_session_title(const struct terminal *term);
+const char *status_session_app(const struct terminal *term);
+
+/*
  * The user has seen the terminal: what's done or failed is forgotten.
  * Whether there was something. (status_changed() isn't called)
  */
