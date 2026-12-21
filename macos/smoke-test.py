@@ -1769,6 +1769,14 @@ class Tests:
                 raise Failure(f'switcher: unexpected scope indicators: {rows!r}')
             if rows[1].get('status') != 'working':
                 raise Failure(f'switcher: unexpected status on current row: {rows[1]!r}')
+            # Status pills share a fixed trailing edge regardless of whether a scope icon is shown,
+            # and any scope icon sits to the left of the status pill
+            if (rows[0].get('pillMaxX') is None or rows[1].get('pillMaxX') is None or
+                    abs(rows[0]['pillMaxX'] - rows[1]['pillMaxX']) > 0.5):
+                raise Failure(f'switcher: status pill shifted by scope icon: {rows[:2]!r}')
+            if (rows[0].get('iconMaxX') is None or rows[0].get('pillMinX') is None or
+                    rows[0]['iconMaxX'] >= rows[0]['pillMinX']):
+                raise Failure(f'switcher: scope icon should sit left of status pill: {rows[0]!r}')
             if (state.get('scrollable') or state.get('overflow', 1) > 0.5 or
                     state.get('maxClipY', 1) > 0.5):
                 raise Failure(f'switcher: short list should not scroll or shift: {state!r}')

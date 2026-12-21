@@ -966,15 +966,22 @@ switcher_inspect(NSString *query)
         NSString *key = @"";
         NSString *scope = @"";
         NSString *status = @"";
+        NSNumber *pill_min_x = nil;
+        NSNumber *pill_max_x = nil;
+        NSNumber *icon_max_x = nil;
         if (meta_col >= 0) {
             NSView *meta = [table viewAtColumn:meta_col row:r makeIfNecessary:YES];
             if (meta != nil) {
+                [meta layoutSubtreeIfNeeded];
                 NSTextField *key_lbl = [meta valueForKey:@"keyLabel"];
                 if (key_lbl != nil && !key_lbl.hidden)
                     key = key_lbl.stringValue ?: @"";
                 NSImageView *icon = [meta valueForKey:@"scopeIcon"];
-                if (icon != nil && !icon.hidden)
+                if (icon != nil && !icon.hidden) {
                     scope = icon.toolTip ?: @"icon";
+                    const NSRect ir = [icon convertRect:icon.bounds toView:meta];
+                    icon_max_x = @(NSMaxX(ir));
+                }
                 if ([meta respondsToSelector:NSSelectorFromString(@"statusPill")]) {
                     NSView *pill = [meta valueForKey:@"statusPill"];
                     if (pill != nil && !pill.hidden &&
@@ -982,12 +989,15 @@ switcher_inspect(NSString *query)
                     {
                         NSString *lbl = [pill valueForKey:@"label"];
                         status = lbl != nil ? lbl.lowercaseString : @"";
+                        const NSRect pr = [pill convertRect:pill.bounds toView:meta];
+                        pill_min_x = @(NSMinX(pr));
+                        pill_max_x = @(NSMaxX(pr));
                     }
                 }
             }
         }
 
-        [rows addObject:@{
+        NSMutableDictionary *row_info = [@{
             @"title": title,
             @"subtitle": subtitle,
             @"key": key,
@@ -995,7 +1005,14 @@ switcher_inspect(NSString *query)
             @"status": status,
             @"splitPos": split_pos,
             @"iconKind": icon_kind,
-        }];
+        } mutableCopy];
+        if (pill_min_x != nil)
+            row_info[@"pillMinX"] = pill_min_x;
+        if (pill_max_x != nil)
+            row_info[@"pillMaxX"] = pill_max_x;
+        if (icon_max_x != nil)
+            row_info[@"iconMaxX"] = icon_max_x;
+        [rows addObject:row_info];
     }
 
     const NSInteger sel = table.selectedRow;

@@ -1677,6 +1677,19 @@ two_line_cell(NSTableView *table, NSString *identifier, NSTextAlignment alignmen
     return cell;
 }
 
+static CGFloat
+key_badge_width(NSFont *font)
+{
+    static CGFloat width;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSTextField *sample = [NSTextField labelWithString:@"⌘0"];
+        sample.font = font;
+        width = ceil(MAX(28.0, sample.intrinsicContentSize.width + 14.0));
+    });
+    return width;
+}
+
 static FootSwitcherMetaCell *
 meta_cell(NSTableView *table)
 {
@@ -1725,9 +1738,12 @@ meta_cell(NSTableView *table)
                                        forOrientation:NSLayoutConstraintOrientationHorizontal];
     cell.keyBadge = keyBadge;
 
+    NSFont *keyFont = [NSFont monospacedDigitSystemFontOfSize:11.0 weight:NSFontWeightMedium];
+    const CGFloat badgeWidth = key_badge_width(keyFont);
+
     NSTextField *key = [NSTextField labelWithString:@""];
     key.alignment = NSTextAlignmentCenter;
-    key.font = [NSFont monospacedDigitSystemFontOfSize:11.0 weight:NSFontWeightMedium];
+    key.font = keyFont;
     key.textColor = [NSColor.labelColor colorWithAlphaComponent:0.82];
     key.translatesAutoresizingMaskIntoConstraints = NO;
     [keyBadge addSubview:key];
@@ -1735,26 +1751,35 @@ meta_cell(NSTableView *table)
         [key.leadingAnchor constraintEqualToAnchor:keyBadge.leadingAnchor constant:7.0],
         [key.trailingAnchor constraintEqualToAnchor:keyBadge.trailingAnchor constant:-7.0],
         [key.centerYAnchor constraintEqualToAnchor:keyBadge.centerYAnchor],
-        [keyBadge.widthAnchor constraintGreaterThanOrEqualToConstant:28.0],
+        [keyBadge.widthAnchor constraintEqualToConstant:badgeWidth],
         [keyBadge.heightAnchor constraintEqualToConstant:26.0],
     ]];
     cell.keyLabel = key;
     cell.textField = key;
 
-    NSStackView *row = [NSStackView stackViewWithViews:@[tag, pill, icon, keyBadge]];
+    /*
+     * Keep the shortcut badge in a fixed trailing slot and place scope/extra
+     * icons to the left of the status pill so status pills stay anchored to
+     * a steady vertical rail across all rows.
+     */
+    NSStackView *row = [NSStackView stackViewWithViews:@[tag, icon, pill]];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row.alignment = NSLayoutAttributeCenterY;
     row.spacing = 8.0;
     row.detachesHiddenViews = YES;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     [cell addSubview:row];
+    [cell addSubview:keyBadge];
 
     [NSLayoutConstraint activateConstraints:@[
         [icon.widthAnchor constraintEqualToConstant:13],
         [icon.heightAnchor constraintEqualToConstant:13],
 
+        [keyBadge.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-16],
+        [keyBadge.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
+
         [row.leadingAnchor constraintGreaterThanOrEqualToAnchor:cell.leadingAnchor constant:4],
-        [row.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-16],
+        [row.trailingAnchor constraintEqualToAnchor:keyBadge.leadingAnchor constant:-8],
         [row.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
     ]];
     return cell;
@@ -2681,10 +2706,10 @@ viewForTableColumn:(NSTableColumn *)column
         [ax addObject:tag];
     if (scope_desc != nil && !e.current)
         [ax addObject:scope_desc];
-    if (row_key.length > 0)
-        [ax addObject:row_key];
     if (e.statusLabel.length > 0)
         [ax addObject:e.statusLabel];
+    if (row_key.length > 0)
+        [ax addObject:row_key];
     if (e.current)
         [ax addObject:@"current"];
     cell.accessibilityLabel = [ax componentsJoinedByString:@", "];
