@@ -1966,14 +1966,14 @@ decgra(struct terminal *term, uint8_t c)
          *
          * [^1]: i.e. it's a NOP if the sixel is transparent
          */
-        if (ph >= term->sixel.image.height && pv >= term->sixel.image.width &&
-            ph <= term->sixel.max_height && pv <= term->sixel.max_width)
+        if (ph >= term->sixel.image.width && pv >= term->sixel.image.height &&
+            ph <= term->sixel.max_width && pv <= term->sixel.max_height)
         {
             /*
              * TODO: always resize to a multiple of 6*pan?
              *
              * We're effectively doing that already, except
-             * sixel.image.height is set to ph, instead of the
+             * sixel.image.height is set to pv, instead of the
              * allocated height (which is always a multiple of 6*pan).
              *
              * If the user wants to emit a sixel that isn't a multiple
