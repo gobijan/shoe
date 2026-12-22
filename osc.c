@@ -1196,6 +1196,13 @@ kitty_text_size(struct terminal *term, char *string)
         return;
     }
 
+    if (len > UINT8_MAX) {
+        /* composed::count is an uint8_t */
+        LOG_WARN("OSC-66: text too long (%zu codepoints), ignoring", len);
+        free(wchars);
+        return;
+    }
+
     size_t max_cp_width = 0;
     size_t all_cp_width = 0;
 
