@@ -1723,6 +1723,8 @@ sixel_add_many_generic(struct terminal *term, uint8_t c, unsigned count)
     int col = term->sixel.pos.col;
     int width = term->sixel.image.width;
 
+    /* DEC STD 070 caps the repeat count at 32767 */
+    count &= 0xffff;
     count *= term->sixel.pad;
 
     if (unlikely(col + count - 1 >= width)) {
@@ -1782,6 +1784,9 @@ sixel_add_many_ar_11(struct terminal *term, uint8_t c, unsigned count)
 
     int col = term->sixel.pos.col;
     int width = term->sixel.image.width;
+
+    /* DEC STD 070 caps the repeat count at 32767 */
+    count &= 0xffff;
 
     if (unlikely(col + count - 1 >= width)) {
         resize_horizontally(term, col + count);
