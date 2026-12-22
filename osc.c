@@ -1027,6 +1027,9 @@ kitty_notification(struct terminal *term, char *string)
         break;
 
     case PAYLOAD_ICON:
+        if (payload_size == 0)
+            break;
+
         if (notif->icon_data == NULL) {
             notif->icon_data = (uint8_t *)payload;
             notif->icon_data_sz = payload_size;
