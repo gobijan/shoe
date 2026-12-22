@@ -2227,6 +2227,10 @@ sixel_geometry_reset(struct terminal *term)
 void
 sixel_geometry_set(struct terminal *term, unsigned width, unsigned height)
 {
+    /* Ensure width * height always fits in an int */
+    width = min(width, SIXEL_MAX_WIDTH);
+    height = min(height, SIXEL_MAX_HEIGHT);
+
     LOG_DBG("sixel geometry set to %ux%u", width, height);
     term->sixel.max_width = width;
     term->sixel.max_height = height;
