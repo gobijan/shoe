@@ -1430,6 +1430,7 @@ sixel_unhook(struct terminal *term)
 
     free(term->sixel.private_palette);
     term->sixel.private_palette = NULL;
+    term->sixel.palette = NULL;
 
     LOG_DBG("you now have %zu sixels in current grid",
             tll_length(term->grid->sixel_images));
@@ -2176,7 +2177,10 @@ sixel_colors_reset(struct terminal *term)
 {
     LOG_DBG("sixel palette size reset to %u", SIXEL_MAX_COLORS);
 
-    free(term->sixel.palette);
+    free(term->sixel.private_palette);
+    free(term->sixel.shared_palette);
+    term->sixel.private_palette = NULL;
+    term->sixel.shared_palette = NULL;
     term->sixel.palette = NULL;
 
     term->sixel.palette_size = SIXEL_MAX_COLORS;
