@@ -118,6 +118,8 @@ empty string to be set, but it must be quoted: *KEY=""*
 		- Multiple include directives are allowed, but only one path per
 		  directive.
 		- Nested imports are allowed.
+		- You can prepend a "*\-*" to the path to indicate optional
+		  import. Nonexistent files will be silently ignored.
 	
 	Default: _not set_.
 
@@ -756,6 +758,7 @@ xdgtoken=95ebdfe56e4f47ddb5bba9d7dc3a2c35
 		--hint        string:sound-name:${sound-name}++
 		--replaces    ${replace-id}++
 		${action-argument}++
+		--print-id++
 		--print-token++
 		-- ${title} ${body}_.
 
@@ -908,7 +911,8 @@ section.
 	whole regex match to be used as an URL, surround all of it with
 	parenthesis: *(regex-pattern)*.
 	
-	Default: _(((https?://|mailto:|ftp://|file:|ssh:|ssh://|git://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:)|www\.)([0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^'\-]+|\([]\["0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+\)|\[[\(\)"0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+\]|"[]\[\(\)0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+"|'[]\[\(\)0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^\-]+')+([0-9a-zA-Z/#@$&\*+=~\_%^\-]|\([]\["0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+\)|\[[\(\)"0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+\]|"[]\[\(\)0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\-]+"|'[]\[\(\)0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^\-]+'))_
+	; [AUTO-GENERATED from url.regex]: update with ./scripts/generate-doc-url-regex.py
+	Default: _(((https?://|mailto:|ftp://|file:|ssh:|ssh://|git://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:)|www\\.)([0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^'\\-]+|\\([]\\["0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+\\)|\\[[\\(\\)"0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+\\]|"[]\\[\\(\\)0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+"|'[]\\[\\(\\)0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^\\-]+')+([0-9a-zA-Z/#@$&\*+=~\_%^\\-]|\\([]\\["0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+\\)|\\[[\\(\\)"0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+\\]|"[]\\[\\(\\)0-9a-zA-Z:/?#@!$&'\*+,;=.~\_%^\\-]+"|'[]\\[\\(\\)0-9a-zA-Z:/?#@!$&\*+,;=.~\_%^\\-]+'))_
 
 # SECTION: regex
 

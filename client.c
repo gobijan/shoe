@@ -270,22 +270,17 @@ main(int argc, char *const *argv)
             if (uri_parse(optarg, strlen(optarg), &scheme, NULL, NULL,
                           &host, NULL, &path, NULL, NULL)) {
                 if (!(streq(scheme, "file") && hostname_is_localhost(host))) {
-                    fprintf(stderr, "error: %s: not a local path\n", optarg);
-                    free(scheme);
-                    free(host);
+                    custom_cwd = xstrdup(optarg);
                     free(path);
-                    goto err;
+                } else {
+                    // ownership moved to custom_cwd, freed at err:
+                    custom_cwd = path;
                 }
 
-                // ownership moved to custom_cwd, freed at err:
-                custom_cwd = path;
-                path = NULL;
+                free(scheme);
+                free(host);
             } else
                 custom_cwd = xstrdup(optarg);
-
-            free(scheme);
-            free(host);
-            free(path);
 
             struct stat st;
             if (stat(custom_cwd, &st) < 0 || !(st.st_mode & S_IFDIR)) {

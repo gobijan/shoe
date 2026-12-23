@@ -1,5 +1,5 @@
 project('foot', 'c',
-        version: '1.28.0',
+        version: '1.29.0',
         license: 'MIT',
         meson_version: '>=0.59.0',
         default_options: [

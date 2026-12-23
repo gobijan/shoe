@@ -1,6 +1,7 @@
 # Changelog
 
 * [Unreleased](#unreleased)
+* [1.29.0](#1-29-0)
 * [1.28.0](#1-28-0)
 * [1.27.0](#1-27-0)
 * [1.26.1](#1-26-1)
@@ -74,6 +75,33 @@
 ## Unreleased
 ### Added
 ### Changed
+### Deprecated
+### Removed
+### Fixed
+
+* Notifications with the same ID not replacing previous notification
+  if sent in very quick succession (for this to work correctly, **make
+  sure `desktop-notifications.command` has `--print-id`**)
+  ([#2472][2472]).
+
+[2472]: https://codeberg.org/dnkl/foot/issues/2472
+
+
+### Security
+### Contributors
+
+
+## 1.29.0
+
+### Added
+
+* Support for optional config file import via the `include` directive,
+  by prepending the path with a `-` character ([#2449][2449]).
+
+[2449]: https://codeberg.org/dnkl/foot/issues/2449
+
+
+### Changed
 
 * Cells with a non-default background colors, but otherwise empty, are
   now preserved (not removed) when resizing a terminal window
@@ -82,8 +110,6 @@
 [2462]: https://codeberg.org/dnkl/foot/issues/2462
 
 
-### Deprecated
-### Removed
 ### Fixed
 
 * Use-after-free during shutdown when footclient and the client
@@ -104,7 +130,9 @@
 * Crash when processing a kitty notification query with a very long
   notification ID.
 * Clicking a mouse button breaks `hide-when-typing` ([#2515][2515],
-  [#2520][2502]).
+  [#2520][2520]).
+* `-D,--working-directory=DIR` launch option not working when `DIR`
+  contains `:` characters ([#2525][2525]).
 
 [2432]: https://codeberg.org/dnkl/foot/pulls/2432
 [2467]: https://codeberg.org/dnkl/foot/issues/2467
@@ -116,10 +144,17 @@
 [2511]: https://codeberg.org/dnkl/foot/issues/2511
 [2515]: https://codeberg.org/dnkl/foot/issues/2515
 [2520]: https://codeberg.org/dnkl/foot/issues/2520
+[2525]: https://codeberg.org/dnkl/foot/pulls/2525
 
 
-### Security
 ### Contributors
+
+* Arnaudv6
+* Celina Sophie Kalus
+* CismonX
+* Joseph Britton
+* Martin Fischer
+* Samuel Willows
 
 
 ## 1.28.0

@@ -833,6 +833,7 @@ struct terminal {
     /* Currently active notifications, from foot's perspective (their
        notification helper processes are still running) */
     tll(struct notification) active_notifications;
+    tll(struct notification) queued_notifications;
     struct notification_icon notification_icons[32];
 
     char *foot_exe;

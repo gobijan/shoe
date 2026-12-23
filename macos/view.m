@@ -1195,7 +1195,7 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
         return;
 
     /* (The clipboard's, if it takes it) */
-    if (!text_to_clipboard(seat, term, text, seat->kbd.serial != 0 ? seat->kbd.serial : 1))
+    if (!text_to_clipboard(seat, term, text, seat->selection_serial != 0 ? seat->selection_serial : 1))
         free(text);
 }
 

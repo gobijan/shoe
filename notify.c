@@ -10,7 +10,7 @@
 #include <fcntl.h>
 
 #define LOG_MODULE "notify"
-#define LOG_ENABLE_DBG 0
+#define LOG_ENABLE_DBG 1
 #include "log.h"
 #include "config.h"
 #include "spawn.h"
@@ -49,6 +49,26 @@ notify_free(struct terminal *term, struct notification *notif)
     }
 
     memset(notif, 0, sizeof(*notif));
+}
+
+static inline struct notification
+notify_move(struct notification *notif)
+{
+    struct notification copy = *notif;
+    notif->id = NULL;
+    notif->title = NULL;
+    notif->body = NULL;
+    notif->category = NULL;
+    notif->app_id = NULL;
+    notif->icon_cache_id = NULL;
+    notif->icon_symbolic_name = NULL;
+    notif->icon_data = NULL;
+    notif->icon_data_sz = 0;
+    notif->icon_path = NULL;
+    notif->sound_name = NULL;
+    notif->icon_fd = -1;
+    notif->stdout_fd = -1;
+    return copy;
 }
 
 static bool
@@ -182,11 +202,30 @@ consume_stdout(struct notification *notif, bool eof)
     notif->stdout_sz = left;
 }
 
+static void NOINLINE
+notify_emit_queued_replacement(struct terminal *term,
+                               const struct notification *original)
+{
+    tll_foreach(term->queued_notifications, it) {
+        struct notification *n = &it->item;
+        if (!streq(n->id, original->id))
+            continue;
+
+        LOG_DBG("emitting queued replacement notification for ID=%s", n->id);
+
+        notify_notify(term, n);
+        notify_free(term, n);
+        tll_remove(term->queued_notifications, it);
+        break;
+    }
+}
+
 static bool
 fdm_notify_stdout(struct fdm *fdm, int fd, int events, void *data)
 {
-    const struct terminal *term = data;
+    struct terminal *term = data;
     struct notification *notif = NULL;
+    bool had_external_id = false;
 
     /* Find notification */
     tll_foreach(term->active_notifications, it) {
@@ -196,6 +235,10 @@ fdm_notify_stdout(struct fdm *fdm, int fd, int events, void *data)
         }
     }
 
+    if (notif != NULL && notif->external_id != 0)
+        had_external_id = true;
+
+
     if (events & EPOLLIN) {
         char buf[512];
         ssize_t count = read(fd, buf, sizeof(buf) - 1);
@@ -204,7 +247,7 @@ fdm_notify_stdout(struct fdm *fdm, int fd, int events, void *data)
             if (errno == EINTR)
                 return true;
 
-            LOG_ERRNO("failed to read notification activation token");
+            LOG_ERRNO("failed to read notification data");
             return false;
         }
 
@@ -230,47 +273,28 @@ fdm_notify_stdout(struct fdm *fdm, int fd, int events, void *data)
         }
     }
 
+    /* If we received an external ID, check if we have a queued
+       replacement notification */
+    if (!had_external_id && notif != NULL && notif->external_id != 0)
+        notify_emit_queued_replacement(term, notif);
+
     return true;
 }
 
-struct done_context {
-    struct wayland *wayl;
-    struct terminal *term;
-};
-
 static void
-notif_done(struct reaper *reaper, pid_t pid, int status, void *data)
+notify_closed(struct terminal *term, struct notification *notif)
 {
-    struct done_context *ctx = data;
-    const struct wayland *wayl = ctx->wayl;
-    const struct terminal *wanted_term = ctx->term;
-    free(ctx);
+    LOG_DBG("notification %s%s closed",
+            notif->id != NULL ? notif->id : "<unset>",
+            notif->replaced ? " (replaced)" : "");
 
-    struct terminal *term = NULL;
-    tll_foreach(wayl->terms, it) {
-        if (it->item == wanted_term) {
-            term = it->item;
-            break;
-        }
-    }
-
-    if (term == NULL) {
-        LOG_WARN("notification closed, but the associated terminal instance is already gone");
-        return;
-    }
-
-    tll_foreach(term->active_notifications, it) {
-        struct notification *notif = &it->item;
-        if (notif->pid != pid)
-            continue;
-
-        LOG_DBG("notification %s closed",
-                notif->id != NULL ? notif->id : "<unset>");
-
+    if (!notif->replaced) {
         if (notif->activated && notif->focus) {
             if (notif->xdg_token == NULL) {
-                /* No token so request our own and let the compositor decide focus vs. urgency */
-                LOG_DBG("set window urgency on notification activation (no XDG token available)");
+                /* No token so request our own and let the
+                   compositor decide focus vs. urgency */
+                LOG_DBG("set window urgency on notification activation "
+                    "(no XDG token available)");
                 if (!wayl_win_set_urgent(term->window))
                     LOG_WARN("cannot focus window: no activation token available");
             } else {
@@ -307,10 +331,34 @@ notif_done(struct reaper *reaper, pid_t pid, int status, void *data)
             term_to_slave(term, reply, n);
         }
 
-        notify_free(term, notif);
-        tll_remove(term->active_notifications, it);
-        return;
+        notify_emit_queued_replacement(term, notif);
     }
+}
+
+static void
+notif_done(struct reaper *reaper, pid_t pid, int status, void *data)
+{
+    const struct wayland *wayl = data;
+
+    tll_foreach(wayl->terms, it) {
+        struct terminal *term = it->item;
+
+        tll_foreach(term->active_notifications, it2) {
+            struct notification *notif = &it2->item;
+
+            if (notif->pid == pid) {
+                struct notification copy = notify_move(notif);
+                tll_remove(term->active_notifications, it2);
+
+                notify_closed(term, &copy);
+                notify_free(term, &copy);
+                return;
+            }
+        }
+    }
+
+    LOG_WARN("notification closed, but the associated terminal instance is already gone");
+
 }
 
 static bool
@@ -416,6 +464,8 @@ notify_notify(struct terminal *term, struct notification *notif)
 #endif
 
     uint32_t replaces_id = 0;
+    bool queue_replacement = false;
+
     if (notif->id != NULL) {
         tll_foreach(term->active_notifications, it) {
             struct notification *existing = &it->item;
@@ -423,22 +473,46 @@ notify_notify(struct terminal *term, struct notification *notif)
             if (existing->id == NULL)
                 continue;
 
-            /*
-             * When replacing/updating a notification, we may have
-             * *multiple* notification helpers running for the "same"
-             * notification. Make sure only the *last* notification's
-             * report closed/activated are honored, to avoid sending
-             * multiple reports.
-             *
-             * This also means we cannot 'break' out of the loop - we
-             * must check *all* notifications.
-             */
-            if (existing->external_id != 0 && streq(existing->id, notif->id)) {
+            if (existing->replaced)
+                continue;
+
+            if (!streq(existing->id, notif->id))
+                continue;
+
+            if (existing->external_id != 0) {
+                /* There should be at most 1 notification with the
+                   same ID, that hasn't yet been replaced/updated */
+                assert(replaces_id == 0);
+
                 replaces_id = existing->external_id;
+                existing->replaced = true;
+                existing->focus = false;
                 existing->report_activated = false;
                 existing->report_closed = false;
+            } else
+                queue_replacement = true;
+        }
+    }
+
+    if (queue_replacement) {
+        LOG_DBG("replaced notification (ID=%s) has no external ID yet, "
+                "queueing replacement notification", notif->id);
+
+        notif->pid = 0;
+
+        /* Check if we already have a queued notification for this
+           ID. If so, replace it */
+        tll_foreach(term->queued_notifications, it) {
+            struct notification *n = &it->item;
+            if (streq(n->id, notif->id)) {
+                notify_free(term, n);
+                tll_remove(term->queued_notifications, it);
+                break;
             }
         }
+
+        tll_push_back(term->queued_notifications, notify_move(notif));
+        return true;
     }
 
     char replaces_id_str[16];
@@ -565,23 +639,7 @@ notify_notify(struct terminal *term, struct notification *notif)
             track_notification = false;
             /* Non-fatal */
         } else {
-            tll_push_back(term->active_notifications, *notif);
-
-            /* We've taken over ownership of all data; clear, so that
-               notify_free() doesn't double free */
-            notif->id = NULL;
-            notif->title = NULL;
-            notif->body = NULL;
-            notif->category = NULL;
-            notif->app_id = NULL;
-            notif->icon_cache_id = NULL;
-            notif->icon_symbolic_name = NULL;
-            notif->icon_data = NULL;
-            notif->icon_data_sz = 0;
-            notif->icon_path = NULL;
-            notif->sound_name = NULL;
-            notif->icon_fd = -1;
-            notif->stdout_fd = -1;
+            tll_push_back(term->active_notifications, notify_move(notif));
             struct notification *new_notif = &tll_back(term->active_notifications);
 
             /* We don't need these anymore. They'll be free:d by the caller */
@@ -596,18 +654,11 @@ notify_notify(struct terminal *term, struct notification *notif)
                 &fdm_notify_stdout, (void *)term);
     }
 
-    struct done_context *ctx = NULL;
-    if (track_notification) {
-        ctx = xmalloc(sizeof(*ctx));
-        ctx->wayl = term->wl;
-        ctx->term = term;
-    }
-
     /* Redirect stdin to /dev/null, but ignore failure to open */
     int devnull = open("/dev/null", O_RDONLY);
     pid_t pid = spawn(
         term->reaper, NULL, argv, devnull, stdout_fds[1], -1,
-        track_notification ? &notif_done : NULL, ctx, NULL);
+        track_notification ? &notif_done : NULL, term->wl, NULL);
 
     if (stdout_fds[1] >= 0) {
         /* Close write-end of stdout pipe */
@@ -812,13 +863,14 @@ notify_native_done(struct terminal *term, pid_t id, bool activated,
         if (it->item.pid != id)
             continue;
 
-        it->item.activated = activated;
-        it->item.activated_button = button;
-        break;
-    }
+        struct notification copy = notify_move(&it->item);
+        tll_remove(term->active_notifications, it);
 
-    struct done_context *ctx = xmalloc(sizeof(*ctx));
-    *ctx = (struct done_context){.wayl = term->wl, .term = term};
-    notif_done(NULL, id, 0, ctx);
+        copy.activated = activated;
+        copy.activated_button = button;
+        notify_closed(term, &copy);
+        notify_free(term, &copy);
+        return;
+    }
 }
 #endif

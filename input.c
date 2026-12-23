@@ -569,7 +569,7 @@ input_execute_action(struct seat *seat, struct terminal *term,
 {
     const struct key_binding binding = {.action = action};
     return execute_binding(
-        seat, term, &binding, seat->kbd.serial != 0 ? seat->kbd.serial : 1, 1);
+        seat, term, &binding, seat->selection_serial != 0 ? seat->selection_serial : 1, 1);
 }
 
 void
@@ -677,7 +677,7 @@ input_kbd_enter(struct seat *seat, struct terminal *term, uint32_t serial)
 
     term_kbd_focus_in(term);
     seat->kbd_focus = term;
-    seat->kbd.serial = serial;
+    seat->selection_serial = serial;
 }
 
 /*
@@ -1503,7 +1503,7 @@ key_press_release(struct seat *seat, struct terminal *term, uint32_t serial,
 {
     xassert(serial != 0);
 
-    seat->kbd.serial = serial;
+    seat->selection_serial = serial;
     if (seat->kbd.xkb == NULL ||
         seat->kbd.xkb_keymap == NULL ||
         seat->kbd.xkb_state == NULL)
@@ -2227,7 +2227,7 @@ input_repeat(struct seat *seat, uint32_t key)
     xassert(seat->kbd_focus != NULL);
     struct terminal *term = seat->kbd_focus;
 
-    key_press_release(seat, term, seat->kbd.serial, key, KEY_STATE_PRESSED);
+    key_press_release(seat, term, seat->selection_serial, key, KEY_STATE_PRESSED);
 }
 
 static void
@@ -2273,7 +2273,7 @@ input_pointer_enter(struct seat *seat, struct terminal *term,
     int x = surface_x * term->scale;
     int y = surface_y * term->scale;
 
-    seat->pointer.serial = serial;
+    seat->cursor_shape_serial = serial;
     seat->pointer.hidden = false;
     seat->mouse.x = x;
     seat->mouse.y = y;
@@ -2315,7 +2315,7 @@ input_pointer_leave(struct seat *seat)
     old_moused->active_surface = TERM_SURF_NONE;
 
     if (active_surface == TERM_SURF_GRID)
-        selection_finalize(seat, old_moused, seat->pointer.serial);
+        selection_finalize(seat, old_moused, seat->selection_serial);
 }
 
 void
@@ -2504,6 +2504,7 @@ input_pointer_button(struct seat *seat, uint32_t serial, int button,
         return;
 
     seat->pointer.hidden = false;
+    seat->selection_serial = serial;
 
     enum term_surface surf_kind = TERM_SURF_NONE;
     bool send_to_client = false;
@@ -2633,8 +2634,8 @@ alternate_scroll(struct seat *seat, int amount, int button)
         ? seat->kbd.key_arrow_up : seat->kbd.key_arrow_down;
 
     for (int i = 0; i < amount; i++)
-        key_press_release(seat, term, seat->kbd.serial, key, KEY_STATE_PRESSED);
-    key_press_release(seat, term, seat->kbd.serial, key, KEY_STATE_RELEASED);
+        key_press_release(seat, term, seat->selection_serial, key, KEY_STATE_PRESSED);
+    key_press_release(seat, term, seat->selection_serial, key, KEY_STATE_RELEASED);
 }
 
 static void
@@ -2655,7 +2656,7 @@ mouse_scroll(struct seat *seat, int amount, enum scroll_axis axis)
             match_mouse_binding(seat, term, button);
 
         if (match != NULL)
-            execute_binding(seat, term, match, seat->pointer.serial, amount);
+            execute_binding(seat, term, match, seat->selection_serial, amount);
 
         seat->mouse.last_released_button = button;
     }

@@ -64,6 +64,7 @@ struct notification {
     uint32_t button_count; /* Number of buttons (custom actions) in notification */
     uint32_t activated_button; /* User activated one of the custom actions */
     char *xdg_token;       /* XDG activation token, from daemon */
+    bool replaced;         /* Replaced by an updated notification */
 
     pid_t pid;             /* Notifier command PID */
     int stdout_fd;         /* Notifier command's stdout */

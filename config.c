@@ -1017,6 +1017,12 @@ parse_section_main(struct context *ctx)
     if (streq(key, "include")) {
         char *_include_path = NULL;
         const char *include_path = NULL;
+        bool is_optional = false;
+
+        if (value[0] == '-') {
+            is_optional = true;
+            ++value;
+        }
 
         if (value[0] == '~' && value[1] == '/') {
             const char *home_dir = getenv("HOME");
@@ -1040,9 +1046,16 @@ parse_section_main(struct context *ctx)
         FILE *include = fopen(include_path, "r");
 
         if (include == NULL) {
-            LOG_CONTEXTUAL_ERRNO("failed to open");
+            bool ignore = is_optional && errno == ENOENT;
+
+            if (ignore)
+                LOG_WARN("optional config file '%s' does not exist, ignoring",
+                    include_path);
+            else
+                LOG_CONTEXTUAL_ERRNO("failed to open");
+
             free(_include_path);
-            return false;
+            return ignore;
         }
 
         bool ret = parse_config_file(

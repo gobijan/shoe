@@ -156,6 +156,9 @@ theme_include(NSString *key, NSString *value)
     if (![key isEqualToString:@"include"])
         return nil;
 
+    if ([value hasPrefix:@"-"])
+        value = [value substringFromIndex:1];
+
     NSString *path = value.stringByExpandingTildeInPath;
     return [path.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"themes"]
         ? path : nil;

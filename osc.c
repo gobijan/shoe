@@ -93,13 +93,13 @@ osc_to_clipboard(struct terminal *term, const char *target,
 
     if (to_clipboard) {
         char *copy = xstrdup(decoded);
-        if (!text_to_clipboard(seat, term, copy, seat->kbd.serial))
+        if (!text_to_clipboard(seat, term, copy, seat->selection_serial))
             free(copy);
     }
 
     if (to_primary) {
         char *copy = xstrdup(decoded);
-        if (!text_to_primary(seat, term, copy, seat->kbd.serial))
+        if (!text_to_primary(seat, term, copy, seat->selection_serial))
             free(copy);
     }
 

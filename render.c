@@ -4623,7 +4623,7 @@ render_resize(struct terminal *term, int width, int height, uint8_t opts)
          */
         tll_foreach(term->wl->seats, it) {
             if (it->item.kbd_focus == term)
-                selection_finalize(&it->item, term, it->item.pointer.serial);
+                selection_finalize(&it->item, term, it->item.selection_serial);
         }
     }
 

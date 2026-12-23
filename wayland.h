@@ -124,11 +124,16 @@ struct seat {
     struct terminal *mouse_focus;
     struct terminal *ime_focus;
 
+    /* For selection (clipboard access); updated on keyboard enter,
+       key up/down, (mouse) button up/down, touch up/down */
+    uint32_t selection_serial;
+
+    /* For setting the cursor; updated on pointer enter */
+    uint32_t cursor_shape_serial;
+
     /* Keyboard state */
     struct wl_keyboard *wl_keyboard;
     struct {
-        uint32_t serial;
-
         struct xkb_context *xkb;
         struct xkb_keymap *xkb_keymap;
         struct xkb_state *xkb_state;
@@ -170,8 +175,6 @@ struct seat {
     /* Pointer state */
     struct wl_pointer *wl_pointer;
     struct {
-        uint32_t serial;
-
         /* Client-side cursor */
         struct wayl_surface surface;
         struct wl_cursor_theme *theme;
