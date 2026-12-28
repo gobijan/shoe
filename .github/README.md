@@ -17,9 +17,9 @@ Most Mac terminals either burn memory while idle or kill every running process t
 **Shoe builds everything `tmux` does directly into a fast, native Mac app:**
 
 - **Persistent local sessions (`shoed`):** Quit Shoe (`⌘Q`), crash, or install an update, and your windows, tabs, splits, scrollback, and running programs stay alive and reattach seamlessly. After a Mac restart, your layout and scrollback come back with fresh shells in each directory, and programs supporting **OSC 7577** resume automatically.
-- **Persistent SSH sessions:** Open windows, tabs, or splits on any Linux server or remote Mac (`⇧⌘K`). Sessions survive sleep, Wi-Fi switches, and Mac restarts. Shoe auto-installs a single static `shoed` binary into `~/.local/bin` (no sudo) and reconnects automatically.
+- **Persistent SSH sessions:** Open windows, tabs, or splits on any Linux server or remote Mac from searchable **Connections** (`⇧⌘K`), showing `~/.ssh/config` details (`HostName`, `User`, `Port`, `ProxyJump`) and reachable Tailscale peers. Sessions survive sleep, Wi-Fi switches, and Mac restarts. Shoe auto-installs a single static `shoed` binary into `~/.local/bin` (no sudo) and reconnects automatically.
 - **Zero-config port forwarding:** `⌘`-click any `localhost` URL on a remote server to open it in your Mac's browser, or pick any listening TCP port (databases, dev servers) via **Shell › Open Port of**. Traffic is paced so downloads never stall typing.
-- **Drag-and-drop file upload over SSH:** Drop a file or paste a screenshot into a remote window; Shoe uploads it to the server and pastes the remote path right into your shell or coding agent.
+- **Drag-and-drop file upload & remote clipboard over SSH:** Drop a file or paste a screenshot into a remote window to upload it and paste the remote path. Copy and read text or images (up to 15 MB) between servers and your Mac via hardened **OSC 52** or `shoe @ copy` / `shoe @ paste`, honoring `[security] osc52` and focus.
 - **Native macOS craft:** Built directly on AppKit, Core Animation (`IOSurface` zero-copy), CoreText, `kqueue`, and `CADisplayLink`. Titlebar tabs, animated splits, **Undo Close (`⌘Z`)**, system-wide drop-down **Quake terminal (`⌥\``)**, 80+ bundled themes, light/dark sync, VoiceOver, and Secure Keyboard Entry.
 - **Built for scripts & coding agents (`shoe @`):** Control windows, splits, text, keys, and JSON event streams from any shell, locally and over SSH. Report progress and blocked states via **OSC 7501**, **OSC 9;4**, or `shoe @ status` with tab badges, a quiet titlebar switcher button, Dock counts, `⌘P` fuzzy terminal switching, `⇧⌘U` jump-to-waiting, and notifications even when Shoe is quit. One-click agent skill setup for **Claude Code, Codex, opencode, and Pi** (**Shoe › Set Up Shoe for Agents…**).
 
@@ -67,6 +67,8 @@ shoe @ launch --wait --type=split make test      # run in a split and return its
 shoe @ get-text --match=title:tests --command-output
 shoe @ send-text --id=3 --paste 'echo hello'
 shoe @ send-key --id=3 enter
+shoe @ copy < chart.png                          # copy text or image (up to 15 MB)
+shoe @ paste --mime=image/png > pasted.png       # read clipboard (focused + osc52)
 shoe @ status blocked --kind=question "Deploy?"  # OSC 7501 status badge + notification
 shoe @ events                                    # stream terminal events as JSON lines
 shoe @ run Settings: Cursor: Beam                # run any menu/palette action
@@ -85,7 +87,7 @@ Run **Shoe › Set Up Shoe for Agents…** (or `shoe @ skill --install` on a ser
 | `⌘Z` | Undo Close (reopen closed pane still running) |
 | `⌘P` | Switch Terminal (fuzzy switcher across windows, tabs, splits, and remotes) |
 | `⇧⌘P` | Command Palette (commands, themes, settings, servers) |
-| `⇧⌘K` | SSH Connections & forwarded ports |
+| `⇧⌘K` | Searchable SSH Connections, Tailscale peers & forwarded ports |
 | `⇧⌘U` | Jump to next waiting or finished terminal |
 | `⌘,` / `⇧⌘,` | Open / live-reload `shoe.ini` |
 | `⌘` + Click | Open URL, file at line in editor, or forward remote `localhost` port |
