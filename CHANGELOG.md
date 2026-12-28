@@ -93,8 +93,11 @@
   ([#2472][2472]).
 * Long CSD titles overlapping the CSD buttons. Now the title is
   truncated instead.
+* Shaped graphemes resulting in multiple glyphs not rendered correctly
+  ([#2536][2536]).
 
 [2472]: https://codeberg.org/dnkl/foot/issues/2472
+[2536]: https://codeberg.org/dnkl/foot/issues/2536
 
 
 ### Security

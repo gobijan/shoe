@@ -1085,9 +1085,6 @@ render_cell(struct terminal *term, pixman_image_t *pix,
         int g_x = glyph->x;
         int g_y = glyph->y;
 
-        if (i > 0 && glyph->x >= 0 && cell_cols == 1)
-            g_x -= term->cell_width;
-
         if (unlikely(glyph->is_color_glyph)) {
             /* Glyph surface is a pre-rendered image (typically a color emoji...) */
             if (!(cell->attrs.blink && term->blink.state == BLINK_OFF)) {
