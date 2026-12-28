@@ -298,6 +298,6 @@ bool
 upload_paste(struct terminal *term)
 {
     @autoreleasepool {
-        return upload_from(term, NSPasteboard.generalPasteboard);
+        return upload_from(term, clipboard_pasteboard());
     }
 }

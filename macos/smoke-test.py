@@ -7,6 +7,7 @@
 #
 # Usage: smoke-test.py <directory with foot and footclient> [tests...]
 
+import base64
 import http.server
 import importlib.util
 import json
@@ -50,6 +51,8 @@ ENV = dict(
     SHOE_QUIET_CRASH='1',
     # Closing ends a session at once (not some seconds later: Edit > Undo Close, test_undo_close)
     SHOE_UNDO_CLOSE='0',
+    # Don't touch the developer's Tailscale during unrelated smoke tests
+    SHOE_TAILSCALE='none',
     ASAN_OPTIONS=':'.join(filter(None, [
         'halt_on_error=1:abort_on_error=0:detect_leaks=0:malloc_context_size=0',
         os.environ.get('ASAN_OPTIONS')])),
@@ -670,7 +673,8 @@ class Tests:
                    'Cursor: Block', 'Cursor: Blink', 'Opacity: 100%', 'Bell: Sound',
                    'Option as Alt: By Keyboard Layout', 'Scrollback (New Windows): 1,000 Lines',
                    'Notify When a Command Finishes: Never', 'Quake Terminal: Left',
-                   'Font Smoothing: 100%', 'Shell Integration (New Windows)')
+                   'Font Smoothing: 100%', 'Shell Integration (New Windows)',
+                   'Clipboard (OSC 52): Copy and Paste')
             if 'Settings: Ask Before Closing a Running Program' in checked():
                 raise Failure(f'macos-confirm-close=no has a check mark: {checked()}')
             if int(platform.mac_ver()[0].split('.')[0]) >= 26:
@@ -793,6 +797,13 @@ class Tests:
             if themes() != [f'Theme: {unseen}'] or got[1] != 'macos-follow-appearance=no' or \
                     len([line for line in got if '/themes/' in line]) != 1:
                 raise Failure(f'a theme for the other appearance: {themes()}, {got}')
+
+            # Clipboard (OSC 52) setting writes [security] osc52=copy-enabled
+            at('run', 'Settings: Clipboard (OSC 52): Copy Only')
+            got = lines()
+            if '[security]' not in got or 'osc52=copy-enabled' not in got:
+                raise Failure(f'osc52 setting: {got}')
+            expect('osc52', 'Clipboard (OSC 52): Copy Only')
         except Failure as failure:
             failed = failure
         finally:
@@ -3045,6 +3056,403 @@ class Tests:
             if 'Sanitizer' in line or 'runtime error' in line:
                 raise Failure(f'foot:\n{out}')
 
+    def test_clipboard(self):
+        """OSC 52 (local & remote over shoed), lossy UTF-8, Settings gate, and shoe @ copy/paste"""
+        t = self.Sessions(self, 'clipboard')
+        tmp = t.tmp
+        pb_name = f'shoe-test-{os.getpid()}-clip'
+
+        footd = os.path.join(os.path.dirname(self.foot), 'shoed')
+        remote_sock = os.path.join(tmp, 'r.sock')
+        ssh = os.path.join(tmp, 'ssh')
+        with open(ssh, 'w') as f:
+            f.write('#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\n'
+                    f'exec "{footd}" --bridge --socket="{remote_sock}"\n')
+        os.chmod(ssh, 0o755)
+        os.mkdir(os.path.join(tmp, '.ssh'))
+        with open(os.path.join(tmp, '.ssh', 'config'), 'w') as f:
+            f.write('Host cliphost\n')
+        os.makedirs(os.path.join(tmp, '.config', 'foot'))
+        with open(os.path.join(tmp, '.config', 'foot', 'foot.ini'), 'w') as f:
+            f.write('shell=/bin/sh\nlogin-shell=no\n')
+        with open(t.config, 'a') as f:
+            f.write('[security]\nosc52=enabled\n')
+
+        env = dict(
+            t.env,
+            HOME=tmp,
+            XDG_CONFIG_HOME=os.path.join(tmp, '.config'),
+            SHOED_SSH=ssh,
+            SHOED_LINGER='500',
+            SHOE_PASTEBOARD=pb_name,
+            DYLD_INSERT_LIBRARIES=self.driver,
+            SHOE_SMOKE_DIR=tmp,
+        )
+        foot = subprocess.Popen(
+            [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, env=env)
+
+        def at(*args, expect=0, stdin_bytes=None):
+            proc = subprocess.run(
+                [self.foot, '@', *args],
+                input=stdin_bytes,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE if stdin_bytes is not None else subprocess.STDOUT,
+                timeout=TIMEOUT, env=env)
+            if proc.returncode != expect:
+                raise Failure(f'shoe @ {args}: rc={proc.returncode}, expected {expect}\n'
+                              f'out={proc.stdout!r} err={proc.stderr!r}')
+            return proc.stdout
+
+        def perform(action):
+            act = os.path.join(tmp, 'action')
+            with open(act + '.tmp', 'w') as f:
+                f.write(action)
+            os.rename(act + '.tmp', act)
+            t.wait(f'driver {action}', lambda: not os.path.exists(act), foot)
+
+        def terminals():
+            return json.loads(at('ls').decode())
+
+        step = [0]
+
+        def typed_on(tid, command, expect=0, redirect=True):
+            step[0] += 1
+            out = os.path.join(tmp, f'clip.{step[0]}')
+            mark = f'clip-{step[0]}-rc'
+            body = f'{command} > {out} 2>&1' if redirect else command
+            subprocess.run(
+                [self.foot, '@', 'send-text', '--stdin', f'--id={tid}'],
+                input=f'{body}; echo {mark}-$?\r'.encode(),
+                env=env, check=True, timeout=TIMEOUT)
+            found = []
+
+            def done():
+                found[:] = re.findall(rf'{mark}-(\d+)', at('get-text', f'--id={tid}').decode())
+                return found
+            t.wait(f'{command!r}', done, foot)
+            data = b''
+            if redirect:
+                with open(out, 'rb') as f:
+                    data = f.read()
+            if int(found[0]) != expect:
+                raise Failure(f'{command!r}: rc={found[0]}, expected {expect}: {data!r}')
+            return data
+
+        def emit_osc52(tid, payload_bytes):
+            b64 = base64.b64encode(payload_bytes).decode('ascii')
+            osc_file = os.path.join(tmp, f'osc.{step[0]}')
+            step[0] += 1
+            with open(osc_file, 'w') as f:
+                f.write(f'\033]52;c;{b64}\033\\')
+            typed_on(tid, f'cat {osc_file}', redirect=False)
+
+        # Minimal valid 1x1 PNG
+        tiny_png = base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+
+        failure = None
+        try:
+            wait_for(env['SHOE_CONTROL_SOCKET'])
+            t.wait('first window', lambda: len(terminals()) == 1, foot)
+            # Launch an interactive /bin/sh window (t.config's default shell is Sessions' loop script)
+            here = int(at('launch', '/bin/sh'))
+            t.wait('local sh window', lambda: any(e['id'] == here for e in terminals()), foot)
+            here_win = [e['window'] for e in terminals() if e['id'] == here][0]
+
+            # Local shoe @ copy / paste (text, binary PNG auto-detect, --clear)
+            at('copy', 'hello', 'world')
+            if at('paste') != b'hello world':
+                raise Failure(f'local paste: {at("paste")!r}')
+            at('copy', '--stdin', stdin_bytes=tiny_png)
+            got_png = at('paste', '--mime=image/png')
+            if got_png != tiny_png:
+                raise Failure(f'local PNG roundtrip mismatch ({len(got_png)} bytes)')
+            at('copy', '--clear')
+            if at('paste') != b'':
+                raise Failure(f'local clear failed: {at("paste")!r}')
+
+            # Read error (EISDIR) must fail instead of clearing the clipboard
+            at('copy', 'keep-me')
+            dir_fd = os.open(tmp, os.O_RDONLY)
+            try:
+                res = subprocess.run(
+                    [self.foot, '@', 'copy', '--stdin'],
+                    stdin=dir_fd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=TIMEOUT, env=env)
+                if res.returncode == 0:
+                    raise Failure('copy from directory unexpectedly succeeded')
+            finally:
+                os.close(dir_fd)
+            if at('paste') != b'keep-me':
+                raise Failure(f'copy read error clobbered clipboard: {at("paste")!r}')
+
+            # Local OSC 52: copy > 128 KB, invalid UTF-8 fallback, unfocused rejection
+            perform('unkey')
+            at('copy', 'sentinel')
+            emit_osc52(here, b'should-not-overwrite')
+            if at('paste') != b'sentinel':
+                raise Failure('unfocused OSC 52 overwrote clipboard')
+
+            perform(f'keyWindow {here_win}')
+            big = (b'ABCDEFGH01234567' * 9000)  # 144 KB
+            emit_osc52(here, big)
+            t.wait('big local OSC 52', lambda: at('paste') == big, foot)
+
+            emit_osc52(here, b'ok-\xff-end')
+            t.wait('lossy UTF-8 OSC 52', lambda: at('paste') == 'ok-\ufffd-end'.encode('utf-8'), foot)
+
+            # Open remote window on cliphost
+            titles = [line.split('\t')[0] for line in at('commands').decode().split('\n')]
+            on = [title for title in titles if title.startswith('New Window on') and 'cliphost' in title]
+            at('run', on[0])
+            t.wait('remote window', lambda: any(e.get('host') == 'cliphost' for e in terminals()), foot)
+            there_entry = [e for e in terminals() if e.get('host') == 'cliphost'][0]
+            there = there_entry['id']
+            there_win = there_entry['window']
+
+            # Remote shoe @ copy and paste are BOTH rejected when unfocused
+            perform('unkey')
+            at('copy', 'keep-before-unfocused')
+            if b'focused' not in typed_on(there, 'printf "unfocused-remote-copy" | shoe @ copy',
+                                         expect=1):
+                raise Failure('remote unfocused copy was not rejected')
+            if at('paste') != b'keep-before-unfocused':
+                raise Failure(f'remote unfocused copy overwrote clipboard: {at("paste")!r}')
+            if b'focused' not in typed_on(there, 'shoe @ paste', expect=1):
+                raise Failure('remote unfocused paste was not rejected')
+
+            # Both work when the calling remote terminal is focused
+            perform(f'keyWindow {there_win}')
+            typed_on(there, 'printf "focused-remote-copy" | shoe @ copy')
+            if at('paste') != b'focused-remote-copy':
+                raise Failure(f'remote focused copy failed: {at("paste")!r}')
+
+            png_path = os.path.join(tmp, 'in.png')
+            with open(png_path, 'wb') as f:
+                f.write(tiny_png)
+            typed_on(there, f'shoe @ copy < {png_path}')
+            if at('paste', '--mime=image/png') != tiny_png:
+                raise Failure('remote PNG copy failed')
+
+            at('copy', 'secret-for-focus-check')
+            if typed_on(there, 'shoe @ paste') != b'secret-for-focus-check':
+                raise Failure('remote focused paste failed')
+
+            # Remote OSC 52 copy (> 128 KB) works when focused
+            big_remote = (b'REMOTELINE012345' * 9000)  # 144 KB
+            emit_osc52(there, big_remote)
+            t.wait('big remote OSC 52', lambda: at('paste') == big_remote, foot)
+
+            # Remote OSC 52 query (?) returns clipboard when focused
+            q_out = os.path.join(tmp, 'osc52-query')
+            q_script = os.path.join(tmp, 'osc52-query.py')
+            with open(q_script, 'w') as f:
+                f.write(
+                    'import os, select, sys, termios, time\n'
+                    'fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)\n'
+                    'old = termios.tcgetattr(fd)\n'
+                    'try:\n'
+                    '    raw = termios.tcgetattr(fd)\n'
+                    '    raw[3] &= ~(termios.ECHO | termios.ICANON)\n'
+                    '    raw[6][termios.VMIN] = 0\n'
+                    '    raw[6][termios.VTIME] = 0\n'
+                    '    termios.tcsetattr(fd, termios.TCSANOW, raw)\n'
+                    '    os.write(fd, b"\\x1b]52;c;?\\x07")\n'
+                    '    buf = bytearray()\n'
+                    '    end = time.time() + 3.0\n'
+                    '    while time.time() < end:\n'
+                    '        r, _, _ = select.select([fd], [], [], 0.2)\n'
+                    '        if r:\n'
+                    '            chunk = os.read(fd, 4096)\n'
+                    '            if chunk:\n'
+                    '                buf.extend(chunk)\n'
+                    '                if b"\\x07" in buf or b"\\x1b\\\\" in buf:\n'
+                    '                    break\n'
+                    '    with open(sys.argv[1], "wb") as out:\n'
+                    '        out.write(buf)\n'
+                    'finally:\n'
+                    '    termios.tcsetattr(fd, termios.TCSANOW, old)\n'
+                    '    os.close(fd)\n')
+            at('copy', 'reply-me')
+            typed_on(there, f'{sys.executable} {q_script} {q_out}')
+            with open(q_out, 'rb') as f:
+                reply = f.read()
+            expected_reply = b'\033]52;c;' + base64.b64encode(b'reply-me')
+            if expected_reply not in reply:
+                raise Failure(f'remote OSC 52 query reply missing: {reply!r}')
+
+            # Live Settings toggle: osc52=copy-enabled blocks remote shoe @ paste
+            at('run', 'Settings: Clipboard (OSC 52): Copy Only')
+            t.wait('osc52 copy-enabled applied', lambda: b'disabled by [security] osc52' in
+                   typed_on(there, 'shoe @ paste', expect=1), foot)
+            typed_on(there, 'printf "still-can-copy" | shoe @ copy')
+            if at('paste') != b'still-can-copy':
+                raise Failure('remote copy stopped working under copy-enabled')
+        except Failure as e:
+            failure = e
+        finally:
+            if foot.poll() is None:
+                foot.kill()
+            out, _ = foot.communicate()
+            if os.path.exists(remote_sock):
+                subprocess.run(['pkill', '-f', '--', f'--socket={remote_sock}'])
+            t.done(None)
+
+        if failure is not None:
+            raise Failure(f'{failure}\n{out}')
+        for line in out.splitlines():
+            if 'Sanitizer' in line or 'runtime error' in line:
+                raise Failure(f'foot:\n{out}')
+
+    def test_connections(self):
+        """Connections panel (Shift+Cmd+K): hardened ~/.ssh/config metadata, Tailscale dedup/filter, and search"""
+        tmp = os.path.join(self.tmp, 'connections')
+        os.mkdir(tmp)
+        ssh_dir = os.path.join(tmp, '.ssh')
+        sub_dir = os.path.join(tmp, 'sub dir')
+        os.mkdir(ssh_dir)
+        os.mkdir(sub_dir)
+        with open(os.path.join(sub_dir, 'extra.conf'), 'w') as f:
+            f.write('Host prod-web\n  User deploy\n  Port 2222\n  HostName 100.64.0.10\n  ProxyJump bastion\n')
+        with open(os.path.join(ssh_dir, 'config'), 'w') as f:
+            f.write(
+                'Host = alpha\n'
+                '  HostName 10.0.0.5\n'
+                'Host "quoted-box"\n'
+                '  User ops\n'
+                f'Include "{sub_dir}/*.conf"\n'
+                'Host *\n'
+                '  User fallback\n')
+
+        ts_mock = os.path.join(tmp, 'tailscale-mock')
+        with open(ts_mock, 'w') as f:
+            f.write('#!/bin/sh\ncat <<\'EOF\'\n' + json.dumps({
+                'BackendState': 'Running',
+                'Peer': {
+                    'a': {
+                        'DNSName': 'prod.tail.ts.net.',
+                        'HostName': 'prod',
+                        'TailscaleIPs': ['fd7a::1', '100.64.0.10'],
+                        'OS': 'linux',
+                        'Online': True,
+                    },
+                    'b': {
+                        'DNSName': 'gpu-node.tail.ts.net.',
+                        'HostName': 'gpu-node',
+                        'TailscaleIPs': ['100.64.0.42'],
+                        'OS': 'linux',
+                        'Online': True,
+                    },
+                    'c': {
+                        'DNSName': 'iphone.tail.ts.net.',
+                        'OS': 'iOS',
+                        'Online': True,
+                    },
+                    'd': {
+                        'DNSName': 'de-fra.mullvad.ts.net.',
+                        'OS': 'linux',
+                        'Online': True,
+                        'ExitNodeOption': True,
+                        'Location': {'Country': 'Germany'},
+                    },
+                },
+            }) + '\nEOF\n')
+        os.chmod(ts_mock, 0o755)
+
+        config = os.path.join(tmp, 'foot.ini')
+        with open(config, 'w') as f:
+            f.write('shell=/bin/sh\nlogin-shell=no\n')
+
+        env = dict(
+            ENV,
+            HOME=tmp,
+            XDG_CONFIG_HOME=os.path.join(tmp, '.config'),
+            SHOE_CONTROL_SOCKET=os.path.join(tmp, 'c.sock'),
+            SHOE_TAILSCALE=ts_mock,
+            DYLD_INSERT_LIBRARIES=self.driver,
+            SHOE_SMOKE_DIR=tmp,
+        )
+        foot = subprocess.Popen(
+            [self.foot, f'--config={config}', '--window-size-chars=80x24'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, env=env)
+
+        def perform(action):
+            act = os.path.join(tmp, 'action')
+            with open(act + '.tmp', 'w') as f:
+                f.write(action)
+            os.rename(act + '.tmp', act)
+            deadline = time.time() + TIMEOUT
+            while os.path.exists(act):
+                if foot.poll() is not None:
+                    raise Failure(f'{action}: foot exited')
+                if time.time() > deadline:
+                    raise Failure(f'{action}: timed out')
+                time.sleep(.05)
+
+        def inspect(query=None):
+            path = os.path.join(tmp, 'connections')
+            if os.path.exists(path):
+                os.unlink(path)
+            perform('connectionsInspect' if query is None else f'connectionsInspect {query}')
+            wait_for(path)
+            with open(path) as f:
+                return json.load(f)['rows']
+
+        failed = None
+        try:
+            wait_for(env['SHOE_CONTROL_SOCKET'])
+            # Trigger open and wait for async Tailscale load (gpu-node appears)
+            deadline = time.time() + 10
+            rows = []
+            while time.time() < deadline:
+                rows = inspect()
+                if any(r['address'] == 'gpu-node.tail.ts.net' for r in rows):
+                    break
+                time.sleep(.1)
+
+            by_addr = {r['address']: r for r in rows}
+            expected = {'alpha', 'quoted-box', 'prod-web', 'gpu-node.tail.ts.net'}
+            forbidden = {'iphone.tail.ts.net', 'de-fra.mullvad.ts.net', 'prod.tail.ts.net', '*.ignored', '*'}
+            if not expected.issubset(by_addr.keys()) or (forbidden & set(by_addr.keys())):
+                raise Failure(f'unexpected rows (dedup/filter): {rows}')
+
+            prod_sub = by_addr['prod-web']['subtitle']
+            if 'deploy@100.64.0.10:2222' not in prod_sub or 'via bastion' not in prod_sub or \
+                    'Tailscale' not in prod_sub:
+                raise Failure(f'prod-web subtitle missing metadata/Tailscale: {prod_sub!r}')
+
+            gpu = by_addr['gpu-node.tail.ts.net']
+            if gpu['title'] != 'gpu-node' or 'Tailscale' not in gpu['subtitle']:
+                raise Failure(f'gpu-node row unexpected: {gpu!r}')
+
+            # Menus / Command Palette stay compact: Tailscale-only peer NOT in New Window on
+            cmds = run(self.foot, '@', 'commands', env=env)
+            if 'gpu-node' in cmds:
+                raise Failure('Tailscale-only peer leaked into Command Palette menus')
+
+            # Filter search narrows rows by metadata (ProxyJump) and Tailscale IP
+            if [r['address'] for r in inspect('bastion')] != ['prod-web']:
+                raise Failure(f'search bastion failed: {inspect("bastion")}')
+            if [r['address'] for r in inspect('100.64.0.42')] != ['gpu-node.tail.ts.net']:
+                raise Failure(f'search Tailscale IP failed: {inspect("100.64.0.42")}')
+            if inspect('no-such-host-xyz') != []:
+                raise Failure('search non-match should return empty list')
+        except Failure as e:
+            failed = e
+        finally:
+            if foot.poll() is None:
+                foot.kill()
+            out, _ = foot.communicate()
+
+        if failed is not None:
+            raise Failure(f'{failed}\n{out}')
+        for line in out.splitlines():
+            if 'Sanitizer' in line or 'runtime error' in line:
+                raise Failure(f'foot:\n{out}')
+
     def test_remote_control(self):
         """foot @ on another machine: a program there opens splits and windows there, waits for them and reads them; nothing of this Mac's is its"""
         t = self.Sessions(self, 'remote_control')
@@ -3083,7 +3491,8 @@ class Tests:
         port = listener.getsockname()[1]
 
         env = dict(t.env, HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, '.config'), SHOED_SSH=ssh,
-                   SHOED_LINGER='500', SHOE_UNDO_CLOSE='600')
+                   SHOED_LINGER='500', SHOE_UNDO_CLOSE='600',
+                   SHOE_PASTEBOARD=f'shoe-test-{os.getpid()}-remote')
         foot = subprocess.Popen(
             [self.foot, f'--config={t.config}', '--window-size-chars=100x30'],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -3301,6 +3710,16 @@ class Tests:
             # session there is the one it was, with what it has written
             def there_now():
                 return [e['id'] for e in terminals() if e.get('host') == 'testhost']
+
+            # Remote clipboard over shoed --bridge (full OSC 52 + focus + image coverage in test_clipboard)
+            t.perform('unkey')
+            t.wait('unkey', lambda: not os.path.exists(os.path.join(tmp, 'action')), foot)
+            typed('printf "from-remote-cli" | shoe @ copy', expect=1)
+            typed('shoe @ paste', expect=1)
+            there_win = [e['window'] for e in terminals() if e['id'] == there][0]
+            t.perform(f'keyWindow {there_win}')
+            t.wait('keyWindow', lambda: not os.path.exists(os.path.join(tmp, 'action')), foot)
+            typed('printf "from-remote-cli" | shoe @ copy')
 
             at('focus', f'--id={there}')
             at('run', 'Close Window')

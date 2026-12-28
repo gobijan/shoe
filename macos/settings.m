@@ -640,6 +640,21 @@ submenu(NSMenu *menu, NSString *title)
     [menu addItem:[self toggle:@"Remote Control (After a Restart)" on:conf->macos.remote_control
                        section:@"main" key:@"macos-remote-control"]];
 
+    sub = submenu(menu, @"Clipboard (OSC 52)");
+    static NSString *const osc52_values[] = {
+        [OSC52_DISABLED] = @"disabled",
+        [OSC52_COPY_ENABLED] = @"copy-enabled",
+        [OSC52_PASTE_ENABLED] = @"paste-enabled",
+        [OSC52_ENABLED] = @"enabled",
+    };
+    const int osc52 = conf->security.osc52;
+    [self choices:@[@[@"Copy and Paste", @"enabled"],
+                    @[@"Copy Only", @"copy-enabled"],
+                    @[@"Paste Only", @"paste-enabled"],
+                    @[@"Disabled", @"disabled"]]
+          current:osc52 >= 0 && (size_t)osc52 < ALEN(osc52_values) ? osc52_values[osc52] : @""
+          section:@"security" key:@"osc52" menu:sub];
+
     [menu addItem:[NSMenuItem separatorItem]];
 
     sub = submenu(menu, @"Quake Terminal");

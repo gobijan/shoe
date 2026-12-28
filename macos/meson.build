@@ -9,7 +9,7 @@
 
 is_macos = host_machine.system() == 'darwin'
 langs = is_macos ? ['c', 'objc'] : ['c']
-shoe_version = '1.2.4'
+shoe_version = '1.3.0'
 
 if is_macos
   add_languages('objc', native: false)
@@ -186,7 +186,8 @@ if is_macos
   appkit = dependency(
     'appleframeworks',
     modules: ['AppKit', 'Carbon', 'CoreFoundation', 'CoreGraphics',
-              'CoreText', 'IOSurface', 'QuartzCore', 'Security', 'UserNotifications'])
+              'CoreText', 'ImageIO', 'IOSurface', 'QuartzCore', 'Security',
+              'UserNotifications'])
 
   coretext = dependency(
     'appleframeworks',

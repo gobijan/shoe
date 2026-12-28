@@ -48,10 +48,16 @@ void onboarding_maybe_show(void);
 void app_set_quake_hotkey(uint32_t sym, unsigned mods);
 
 /*
- * clipboard.m: the files a pasteboard has (the clipboard, a drag), by
- * their paths (the Finder gives them by reference)
+ * clipboard.m: the pasteboard Shoe uses (generalPasteboard, or
+ * $SHOE_PASTEBOARD for tests), the files a pasteboard has (the
+ * clipboard, a drag) by their paths, and MIME-typed read/write helpers
+ * for `shoe @ copy` / `shoe @ paste`.
  */
+NSPasteboard *clipboard_pasteboard(void);
 NSArray<NSURL *> *clipboard_file_urls(NSPasteboard *pb);
+void clipboard_clear(void);
+bool clipboard_set_data(const void *data, size_t len, const char *mime_type, NSString **error);
+NSData *clipboard_get_data(const char *mime_type, NSString **error);
 
 /* notifications.m: before the application has finished launching */
 void notifications_init(void);

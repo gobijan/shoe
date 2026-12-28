@@ -29,9 +29,10 @@ int footd_bridge(const char *socket_path);
  * asked for (CREATE's), and its footd passes on foot @ from the
  * sessions' programs (COMMAND), with `foot` for them to call. 6:
  * files for its machine (UPLOAD, which it answers itself;
- * footd-upload.h).
+ * footd-upload.h). 7: `shoe @ copy` and `shoe @ paste` in
+ * control-client.c (clipboard access over the bridge).
  */
-#define FOOTD_BRIDGE_LEVEL 6
+#define FOOTD_BRIDGE_LEVEL 7
 
 /* This footd's executable (NULL: unknown) */
 char *footd_own_path(void);

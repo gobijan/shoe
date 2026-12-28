@@ -18,6 +18,7 @@
 #define LOG_MODULE "control"
 #define LOG_ENABLE_DBG 0
 #include "log.h"
+#include "config.h"
 #include "control.h"
 #include "fdm.h"
 #include "ports.h"
@@ -28,6 +29,7 @@
 #include "terminal.h"
 #include "url-mode.h"
 #include "util.h"
+#include "windows.h"
 #include "xmalloc.h"
 #import "split-view.h"
 #import "view.h"
@@ -1126,6 +1128,102 @@ commands(NSMutableArray<NSString *> *args, bool run)
 }
 
 static struct reply
+copy_clipboard(NSMutableArray<NSString *> *args, NSData *data)
+{
+    NSString *mime = nil;
+    BOOL clear = NO;
+
+    for (NSUInteger i = 0; i < args.count; i++) {
+        NSString *arg = args[i];
+        if ([arg isEqualToString:@"--clear"]) {
+            clear = YES;
+        } else if ([arg isEqualToString:@"--stdin"]) {
+            /* Already handled by the client */
+        } else if ([arg hasPrefix:@"--mime="]) {
+            mime = [arg substringFromIndex:7];
+        } else if ([arg isEqualToString:@"--mime"]) {
+            if (i + 1 >= args.count)
+                return failed(@"copy: --mime needs a value");
+            mime = args[++i];
+        } else {
+            return failed([NSString stringWithFormat:@"copy: unknown option %@", arg]);
+        }
+    }
+
+    if (clear && (data.length > 0 || mime != nil))
+        return failed(@"copy: --clear takes no data or --mime");
+
+    if (control.scoped) {
+        const struct config *conf =
+            control.caller != NULL ? control.caller->conf : windows_initial_config();
+        const bool allowed = conf != NULL &&
+            (conf->security.osc52 == OSC52_ENABLED ||
+             conf->security.osc52 == OSC52_COPY_ENABLED);
+        if (!allowed)
+            return failed(@"copy: disabled by [security] osc52");
+
+        struct seat *seat = app_seat();
+        if (seat == NULL || seat->kbd_focus != control.caller)
+            return failed(@"copy: only from the focused terminal on another machine");
+    }
+
+    if (clear) {
+        clipboard_clear();
+        return succeeded(nil);
+    }
+
+    NSString *err = nil;
+    if (!clipboard_set_data(data.bytes, data.length, mime.UTF8String, &err)) {
+        return failed([NSString stringWithFormat:@"copy: %@",
+                       err != nil ? err : @"failed"]);
+    }
+
+    return succeeded(nil);
+}
+
+static struct reply
+paste_clipboard(NSMutableArray<NSString *> *args)
+{
+    NSString *mime = nil;
+
+    for (NSUInteger i = 0; i < args.count; i++) {
+        NSString *arg = args[i];
+        if ([arg hasPrefix:@"--mime="]) {
+            mime = [arg substringFromIndex:7];
+        } else if ([arg isEqualToString:@"--mime"]) {
+            if (i + 1 >= args.count)
+                return failed(@"paste: --mime needs a value");
+            mime = args[++i];
+        } else {
+            return failed([NSString stringWithFormat:@"paste: unknown option %@", arg]);
+        }
+    }
+
+    if (control.scoped) {
+        const struct config *conf =
+            control.caller != NULL ? control.caller->conf : windows_initial_config();
+        const bool allowed = conf != NULL &&
+            (conf->security.osc52 == OSC52_ENABLED ||
+             conf->security.osc52 == OSC52_PASTE_ENABLED);
+        if (!allowed)
+            return failed(@"paste: disabled by [security] osc52");
+
+        struct seat *seat = app_seat();
+        if (seat == NULL || seat->kbd_focus != control.caller)
+            return failed(@"paste: only from the focused terminal on another machine");
+    }
+
+    NSString *err = nil;
+    NSData *data = clipboard_get_data(mime.UTF8String, &err);
+    if (data == nil) {
+        return failed([NSString stringWithFormat:@"paste: %@",
+                       err != nil ? err : @"failed"]);
+    }
+
+    return succeeded(data);
+}
+
+static struct reply
 execute(NSMutableArray<NSString *> *args, NSData *data)
 {
     if (args.count == 0)
@@ -1139,6 +1237,10 @@ execute(NSMutableArray<NSString *> *args, NSData *data)
         return ls(args);
     if ([command isEqualToString:@"send-text"])
         return send_text(args, data);
+    if ([command isEqualToString:@"copy"])
+        return copy_clipboard(args, data);
+    if ([command isEqualToString:@"paste"])
+        return paste_clipboard(args);
     if ([command isEqualToString:@"get-text"])
         return get_text(args);
     if ([command isEqualToString:@"focus"])

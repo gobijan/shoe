@@ -9,10 +9,10 @@ Shoe brings the exact same native tabs, splits, scrollback, and persistence to r
 
 ## Connecting to a remote host
 
-Shoe reads your existing `~/.ssh/config` hosts automatically.
+Shoe reads your existing `~/.ssh/config` hosts automatically (including `Include` with quoted paths, `Host = alias`, and first-match-wins display metadata for `HostName`, `User`, `Port`, and `ProxyJump`).
 
-- **Shell › Connections…** (<kbd>⇧⌘K</kbd>) opens the connections window showing all known hosts, live connection state, active sessions, and forwarded ports.
-- **Shell › New Window on** and **Shell › New Tab on** let you open a remote shell in one click (and are searchable in the Command Palette with <kbd>⇧⌘P</kbd>).
+- **Shell › Connections…** (<kbd>⇧⌘K</kbd>) opens the searchable connections window showing `~/.ssh/config` hosts, saved servers, live connection state, active sessions, forwarded ports, and reachable **Tailscale** peers when Tailscale is running (deduplicated against your SSH config; fetched asynchronously only when the window opens or regains focus).
+- **Shell › New Window on** and **Shell › New Tab on** let you open a remote shell in one click (and are searchable in the Command Palette with <kbd>⇧⌘P</kbd>). Tailscale-only peers stay in **Connections…** so the menus stay compact until you connect to them.
 - Inside a remote window or tab, pressing <kbd>⌘T</kbd>, <kbd>⌘D</kbd>, or <kbd>⇧⌘D</kbd> opens new tabs and splits on that same remote host.
 
 ## How it works (`shoed --bridge`)

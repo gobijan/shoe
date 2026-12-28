@@ -1484,6 +1484,92 @@ poll_action(void)
         return;
     }
 
+    if ([action isEqualToString:@"unkey"]) {
+        for (NSWindow *window in NSApp.windows) {
+            if ([NSStringFromClass([window.contentView class]) isEqualToString:@"FootSplitView"]) {
+                [NSNotificationCenter.defaultCenter
+                    postNotificationName:NSWindowDidResignKeyNotification object:window];
+            }
+        }
+        return;
+    }
+
+    if ([action hasPrefix:@"keyWindow "]) {
+        const NSInteger number = [action substringFromIndex:10].integerValue;
+        NSWindow *target = nil;
+        for (NSWindow *window in NSApp.windows) {
+            if ([NSStringFromClass([window.contentView class]) isEqualToString:@"FootSplitView"]) {
+                if (window.windowNumber == number)
+                    target = window;
+                else
+                    [NSNotificationCenter.defaultCenter
+                        postNotificationName:NSWindowDidResignKeyNotification object:window];
+            }
+        }
+        if (target != nil) {
+            [NSNotificationCenter.defaultCenter
+                postNotificationName:NSWindowDidBecomeKeyNotification object:target];
+        }
+        return;
+    }
+
+    if ([action isEqualToString:@"connectionsInspect"] ||
+        [action hasPrefix:@"connectionsInspect "])
+    {
+        NSString *query = [action hasPrefix:@"connectionsInspect "]
+            ? [action substringFromIndex:19] : nil;
+        NSWindow *panel = nil;
+        for (NSWindow *w in NSApp.windows) {
+            if ([w.title isEqualToString:@"Connections"] &&
+                [NSStringFromClass([w.delegate class]) isEqualToString:@"FootConnections"])
+            {
+                panel = w;
+                break;
+            }
+        }
+        if (panel == nil) {
+            [NSApp sendAction:@selector(showConnections:) to:nil from:nil];
+            for (NSWindow *w in NSApp.windows) {
+                if ([w.title isEqualToString:@"Connections"] &&
+                    [NSStringFromClass([w.delegate class]) isEqualToString:@"FootConnections"])
+                {
+                    panel = w;
+                    break;
+                }
+            }
+        }
+        if (panel == nil) {
+            write_json(@"connections", @{@"error": @"no Connections panel"});
+            return;
+        }
+        id delegate = panel.delegate;
+        NSSearchField *search = [delegate valueForKey:@"search"];
+        NSTableView *table = [delegate valueForKey:@"table"];
+        if (query != nil && search != nil) {
+            search.stringValue = query;
+            [NSNotificationCenter.defaultCenter
+                postNotificationName:NSControlTextDidChangeNotification object:search];
+        }
+        NSArray *servers = [delegate valueForKey:@"servers"] ?: @[];
+        NSMutableArray *rows = [NSMutableArray array];
+        NSTableColumn *col = table.tableColumns.count > 0 ? table.tableColumns[0] : nil;
+        for (NSInteger i = 0; i < (NSInteger)servers.count; i++) {
+            id s = servers[i];
+            NSString *title = [s valueForKey:@"title"] ?: @"";
+            NSString *address = [s valueForKey:@"address"] ?: @"";
+            NSString *subtitle = @"";
+            if (col != nil) {
+                NSView *cell = [table.delegate tableView:table viewForTableColumn:col row:i];
+                NSTextField *sub = [cell valueForKey:@"subtitle"];
+                if (sub != nil && !sub.hidden)
+                    subtitle = sub.stringValue ?: @"";
+            }
+            [rows addObject:@{@"title": title, @"address": address, @"subtitle": subtitle}];
+        }
+        write_json(@"connections", @{@"rows": rows});
+        return;
+    }
+
     /*
      * "drop WINDOW PATH...": files (one in a line) are dropped on the first
      * pane of the window with that number; "PNG": a picture that isn't a

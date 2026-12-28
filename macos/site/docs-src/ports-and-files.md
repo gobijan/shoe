@@ -49,3 +49,17 @@ Shoe streams the file in chunks over `shoed --bridge` to the remote server and p
 - **Directory:** Inside a private `dropped/` folder (`0700`) next to the remote `shoed` socket, typically `~/.local/state/shoe/dropped/` on Linux (or `$XDG_STATE_HOME/shoe/dropped/`) and `~/Library/Application Support/shoe/dropped/` on remote Macs.
 - **Size limit:** Up to **4 GB** per file (up to 32 concurrent uploads).
 - **Automatic cleanup:** Uploaded copies older than **30 days** (and unfinished partial files older than 24 hours) are automatically cleaned up on subsequent uploads.
+
+## Remote clipboard (OSC 52 & `shoe @ copy` / `paste`)
+
+Copying from remote editors and TUIs (Neovim, Helix, `tmux`) via **OSC 52** works directly through `shoed --bridge` with no small byte cap. Invalid UTF-8 bytes are replaced with `U+FFFD` rather than dropping the copy silently.
+
+For large CLI outputs, `tmux`/subshells, or **images** (remote to Mac):
+
+```sh
+journalctl -n 500 | shoe @ copy
+shoe @ copy < screenshot.png
+shoe @ paste --mime=image/png > clipboard.png
+```
+
+Both OSC 52 and remote `shoe @ copy` / `shoe @ paste` honor `[security] osc52` in `shoe.ini` (also configurable live under **Shoe › Settings › Clipboard (OSC 52)**). Over SSH, both copying to and reading from the Mac's clipboard require keyboard focus on the calling terminal.

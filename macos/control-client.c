@@ -42,6 +42,11 @@ static const char usage[] =
     "                          With --paste: as from the clipboard (in one piece, for\n"
     "                          a program that knows of pasting: many lines aren't\n"
     "                          many Returns)\n"
+    "  copy [TEXT...]          copies TEXT, or stdin (no args or --stdin), to the\n"
+    "                          Mac's clipboard (up to 15 MB; PNG/JPEG/TIFF auto-detected).\n"
+    "                          --mime=TYPE: explicit MIME type; --clear: clears clipboard\n"
+    "  paste [--mime=TYPE]     writes the Mac's clipboard to stdout (default: text/plain;\n"
+    "                          also text/html, image/png, image/jpeg, image/tiff)\n"
     "  send-key KEY...         presses keys: enter, ctrl+c, shift+tab, up, f5, alt+x\n"
     "                          (as the program there expects them: its keyboard mode)\n"
     "  get-text                prints what the terminal shows; with --scrollback, all\n"
@@ -167,28 +172,72 @@ unescape(char *text)
     return out - text;
 }
 
+#define COPY_MAX_SIZE (15 * 1024 * 1024)
+
 static char *
-read_all(int fd, size_t *len)
+read_all_limited(int fd, size_t max_bytes, size_t *len, bool *too_large, int *read_error)
 {
     char *data = NULL;
     size_t size = 0;
     *len = 0;
+    if (too_large != NULL)
+        *too_large = false;
+    if (read_error != NULL)
+        *read_error = 0;
 
     while (true) {
         if (*len == size) {
+            if (max_bytes > 0 && *len >= max_bytes) {
+                char probe;
+                ssize_t r;
+                do {
+                    r = read(fd, &probe, 1);
+                } while (r < 0 && errno == EINTR);
+                if (r > 0) {
+                    if (too_large != NULL)
+                        *too_large = true;
+                    free(data);
+                    *len = 0;
+                    return NULL;
+                }
+                if (r < 0) {
+                    if (read_error != NULL)
+                        *read_error = errno;
+                    free(data);
+                    *len = 0;
+                    return NULL;
+                }
+                return data;
+            }
             if (size > SIZE_MAX / 2)
                 abort();
-            size = size > 0 ? size * 2 : 65536;
+            size_t next = size > 0 ? size * 2 : 65536;
+            if (max_bytes > 0 && next > max_bytes)
+                next = max_bytes;
+            size = next;
             data = xrealloc(data, size);
         }
 
         const ssize_t n = read(fd, data + *len, size - *len);
         if (n < 0 && errno == EINTR)
             continue;
-        if (n <= 0)
+        if (n < 0) {
+            if (read_error != NULL)
+                *read_error = errno;
+            free(data);
+            *len = 0;
+            return NULL;
+        }
+        if (n == 0)
             return data;
         *len += n;
     }
+}
+
+static char *
+read_all(int fd, size_t *len)
+{
+    return read_all_limited(fd, 0, len, NULL, NULL);
 }
 
 static void
@@ -265,6 +314,9 @@ run(int argc, char *const *argv, bool via_footd)
      * is the application's to make sense of
      */
     const bool send_text = strcmp(argv[0], "send-text") == 0;
+    const bool copy_cmd = strcmp(argv[0], "copy") == 0;
+    const bool paste_cmd = strcmp(argv[0], "paste") == 0;
+    const bool text_args = send_text || copy_cmd;
     const bool launch = strcmp(argv[0], "launch") == 0;
     const bool events = strcmp(argv[0], "events") == 0;
     const bool wait = strcmp(argv[0], "wait") == 0 || events;
@@ -275,6 +327,8 @@ run(int argc, char *const *argv, bool via_footd)
     char *data = NULL;
     size_t data_len = 0;
     bool from_stdin = false;
+    bool clear_clipboard = false;
+    bool saw_positional = false;
     bool end_of_options = false;
     char *launch_cwd = NULL;
     char *path = NULL;
@@ -282,7 +336,7 @@ run(int argc, char *const *argv, bool via_footd)
     int status = EXIT_FAILURE;
 
     for (int i = 0; i < argc; i++) {
-        if (send_text && i > 0 && !end_of_options && strcmp(argv[i], "--") == 0) {
+        if (text_args && i > 0 && !end_of_options && strcmp(argv[i], "--") == 0) {
             end_of_options = true;
             continue;
         }
@@ -302,14 +356,18 @@ run(int argc, char *const *argv, bool via_footd)
             continue;
         }
 
-        if (send_text && !end_of_options && strcmp(argv[i], "--stdin") == 0)
+        if (text_args && !end_of_options && strcmp(argv[i], "--stdin") == 0) {
             from_stdin = true;
-        else if (!send_text || option) {
+        } else if (copy_cmd && !end_of_options && strcmp(argv[i], "--clear") == 0) {
+            clear_clipboard = true;
+            args[arg_count++] = argv[i];
+        } else if (!text_args || option) {
             args[arg_count++] = argv[i];
 
-            /* --id ID */
+            /* Options taking the next argument */
             if (!end_of_options &&
-                (strcmp(argv[i], "--id") == 0 || strcmp(argv[i], "--match") == 0) &&
+                (strcmp(argv[i], "--id") == 0 || strcmp(argv[i], "--match") == 0 ||
+                 ((copy_cmd || paste_cmd) && strcmp(argv[i], "--mime") == 0)) &&
                 i + 1 < argc)
             {
                 args[arg_count++] = argv[++i];
@@ -326,15 +384,25 @@ run(int argc, char *const *argv, bool via_footd)
                 free(cwd);
             }
         } else {
+            saw_positional = true;
             const size_t len = strlen(argv[i]);
             if (data_len > SIZE_MAX - 2 || len > SIZE_MAX - 2 - data_len)
                 abort();
+            if (copy_cmd && data_len + (data_len > 0 ? 1 : 0) + len > COPY_MAX_SIZE) {
+                fprintf(stderr, "shoe @: copy: input is too large (15 MB at most)\n");
+                goto out;
+            }
             data = xrealloc(data, data_len + len + 2);
             if (data_len > 0)
                 data[data_len++] = ' ';
             memcpy(data + data_len, argv[i], len + 1);
             data_len += len;
         }
+    }
+
+    if (copy_cmd && clear_clipboard && (from_stdin || saw_positional)) {
+        fprintf(stderr, "shoe @: copy: --clear takes no text or --stdin\n");
+        goto out;
     }
 
     /*
@@ -352,6 +420,22 @@ run(int argc, char *const *argv, bool via_footd)
             data = xrealloc(data, data_len + len);
             memcpy(data + data_len, *e, len);
             data_len += len;
+        }
+    } else if (copy_cmd) {
+        if (!clear_clipboard && (from_stdin || !saw_positional)) {
+            free(data);
+            bool too_large = false;
+            int read_error = 0;
+            data = read_all_limited(STDIN_FILENO, COPY_MAX_SIZE, &data_len,
+                                    &too_large, &read_error);
+            if (too_large) {
+                fprintf(stderr, "shoe @: copy: input is too large (15 MB at most)\n");
+                goto out;
+            }
+            if (read_error != 0) {
+                fprintf(stderr, "shoe @: copy: stdin: %s\n", strerror(read_error));
+                goto out;
+            }
         }
     } else if (from_stdin) {
         free(data);

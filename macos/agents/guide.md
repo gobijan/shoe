@@ -14,9 +14,10 @@ the same: what you launch runs on the server, next to you. There,
 `shoe @` is for the server's terminals only, and the menus (`commands`,
 `run`) are not available. `shoe @ open URL` shows a web page in the
 user's browser on their Mac (including the server's own, like
-`http://localhost:3000`): there's no browser on the server. A file
-the user drops on your window there (a screenshot) is copied to the
-server: what you get is its path there.
+`http://localhost:3000`): there's no browser on the server. `shoe @ copy` copies text or images (up to 15 MB) to the Mac's
+clipboard, and `shoe @ paste` reads it; on a server, both require
+focus on your terminal and matching `[security] osc52` permission. A file the user drops on your window there (a
+screenshot) is copied to the server: what you get is its path there.
 
 ## The commands
 
@@ -58,7 +59,12 @@ Type into a terminal (a shell, a REPL, another agent):
 
 The other commands: `shoe @ ls` (all terminals as JSON: `id`, `title`,
 `cwd`, `program`, `focused`, `self`, `host`, `status`, and `exited`
-with `exit_status` for one whose program has exited), `focus`,
+with `exit_status` for one whose program has exited), `copy` (text args
+or stdin, up to 15 MB, auto-detecting PNG/JPEG/TIFF; `--mime=TYPE`,
+`--clear`; on a server requires focus and `[security] osc52` copy
+permission), `paste` (writes the clipboard to stdout; optional
+`--mime=TYPE`; on a server requires focus and `[security] osc52` paste
+permission), `focus`,
 `set-title`, `close`, `events` (what happens in the terminals, as JSON
 lines, as it does: `opened`, `title`, `cwd`, `command-started`,
 `command-finished`, `status`, `bell`, `notification`, `exited`,
