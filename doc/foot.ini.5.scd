@@ -523,7 +523,6 @@ Note: do not set *TERM* here; use the *term* option in the main
 # SECTION: security
 
 *osc52*
-
 	Whether OSC-52 (clipboard access) is enabled or disabled. One of
 	*disabled*, *copy-enabled*, *paste-enabled* or *enabled*.
 	
@@ -544,7 +543,7 @@ Note: do not set *TERM* here; use the *term* option in the main
 	- *enabled*: all applications have full access to the host
 	  clipboard. This is the default.
 	
-	Default: _enabled_
+	Default: _disabled_
 
 
 # SECTION: bell

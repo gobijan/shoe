@@ -68,7 +68,11 @@ osc_to_clipboard(struct terminal *term, const char *target,
                               || term->conf->security.osc52 == OSC52_COPY_ENABLED;
 
     if (!copy_allowed) {
-        LOG_DBG("ignoring copy request: disabled in configuration");
+        static bool have_warned = false;
+        if (!have_warned) {
+            have_warned = true;
+            LOG_WARN("ignoring OSC-52 copy request: disabled in configuration");
+        }
         return;
     }
 
@@ -204,7 +208,11 @@ osc_from_clipboard(struct terminal *term, const char *source)
     const bool paste_allowed = term->conf->security.osc52 == OSC52_ENABLED
                                || term->conf->security.osc52 == OSC52_PASTE_ENABLED;
     if (!paste_allowed) {
-        LOG_DBG("ignoring paste request: disabled in configuration");
+        static bool have_warned = false;
+        if (!have_warned) {
+            have_warned = true;
+            LOG_WARN("ignoring OSC-52 paste request: disabled in configuration");
+        }
         return;
     }
 
