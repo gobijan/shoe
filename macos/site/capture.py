@@ -434,9 +434,19 @@ def capture_switcher(shoe: Path, driver: Path, tmp: Path):
         )
         time.sleep(0.25)
 
-        # Return to Tab 1 BEFORE emitting status on background tabs so they stay unseen!
-        sess.cmd("selectTab 0")
+        # Window 2: separate OS window so Cmd+P showcases multi-window tree grouping
+        p5 = sess.at("launch", "--type=window").strip()
+        sess.wait_panes(6)
+        sess.send_text(
+            "printf '\\033]2;docker · prod-stack\\007\\033[H\\033[2J"
+            "  \\033[32m●\\033[0m api-gateway  Up 14d\\n'\r",
+            p5,
+        )
+        time.sleep(0.25)
+
+        # Return to Window 1 Tab 1 BEFORE emitting status on background tabs so they stay unseen!
         sess.at("focus", f"--id={p1}")
+        sess.cmd("selectTab 0")
         time.sleep(0.25)
 
         # Emit OSC 7501 statuses via `shoe @ status` on the three unfocused tabs
@@ -445,7 +455,7 @@ def capture_switcher(shoe: Path, driver: Path, tmp: Path):
         sess.at("status", f"--id={p4}", "error", "1 test failed")
         time.sleep(0.35)
 
-        # Open Switch Terminal (Cmd+P) showing icons, split rails, stable shortcuts & live status badges
+        # Open Switch Terminal (Cmd+P) showing window/tab/split tree, tab icons & live status badges
         sess.cmd("activate")
         sess.cmd("switcher")
         time.sleep(0.35)
@@ -674,9 +684,20 @@ def capture_demo(shoe: Path, driver: Path, composer: Path, tmp: Path):
         )
         time.sleep(0.25)
 
-        # Back to Tab 1 (focus left Shoe pane so Tab 1 title stays ~/Work/shoe)
-        sess.cmd("selectTab 0")
+        # Open Window 2 so Cmd+P showcases multi-window tree grouping cleanly
+        t_win2 = sess.at("launch", "--type=window").strip()
+        sess.wait_panes(len(existing) + 1)
+        existing.add(t_win2)
+        sess.send_text(
+            "printf '\\033]2;docker · prod-stack\\007\\033[H\\033[2J"
+            "  \\033[32m●\\033[0m api-gateway  Up 14d\\n'\r",
+            t_win2,
+        )
+        time.sleep(0.25)
+
+        # Back to Window 1 Tab 1 (focus left Shoe pane so Tab 1 title stays ~/Work/shoe)
         sess.at("focus", f"--id={p0}")
+        sess.cmd("selectTab 0")
         sess.cmd("activate")
         time.sleep(0.25)
         sess.at("status", f"--id={t_deploy}", "blocked", "Approve production deploy")
@@ -684,24 +705,24 @@ def capture_demo(shoe: Path, driver: Path, composer: Path, tmp: Path):
         sess.at("status", f"--id={t_err}", "error", "1 test failed")
         time.sleep(0.35)
 
-        # Give the viewer calm time to notice the tab badges and titlebar corner dot
+        # Give the viewer calm time to notice the tab icons, status badges and titlebar switcher
         img_badge = next_frame(sess)
         storyboard.append({
             "image": img_badge, "frames": 138,
-            "caption": "Waiting and failed tabs light up in the titlebar.", "keys": [],
+            "caption": "Live program icons and status badges right in the titlebar.", "keys": [],
         })
 
-        # Open Fuzzy Switcher at steady 1.0x with smooth panel fade-in
+        # Open Tree Switcher at steady 1.0x with smooth panel fade-in
         sess.cmd("switcher")
         time.sleep(0.25)
         img_sw_open = next_frame(sess)
         storyboard.append({
             "fromImage": img_badge, "image": img_sw_open, "transition": "crossfade", "frames": 10,
-            "caption": "Fuzzy-switch any split, tab, or waiting agent.", "keys": ["⌘", "P"],
+            "caption": "See every window, tab, and split in one tree.", "keys": ["⌘", "P"],
         })
         storyboard.append({
-            "image": img_sw_open, "frames": 140,
-            "caption": "Fuzzy-switch any split, tab, or waiting agent.", "keys": ["⌘", "P"],
+            "image": img_sw_open, "frames": 156,
+            "caption": "See every window, tab, and split in one tree.", "keys": ["⌘", "P"],
         })
 
         typed = ""

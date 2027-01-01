@@ -11,6 +11,7 @@ Shoe uses native AppKit windows, tabs, and split containers so scrolling, trackp
 
 - Create a tab in the current working directory with <kbd>⌘T</kbd>.
 - Switch tabs with <kbd>⌘{</kbd> and <kbd>⌘}</kbd>, or reorder them with <kbd>⌥⌘{</kbd> and <kbd>⌥⌘}</kbd>.
+- Each tab title (and single-window titlebar) displays the active program or AI agent icon (Claude, Antigravity, Gemini, Codex, Grok, editors, Git, Docker, Kubernetes, monitors, build tools, remote servers, or shell) and updates automatically as commands start and finish.
 - On macOS 26+, Shoe defaults to compact **titlebar tabs** (`macos-titlebar-style=tabs`). Switch to standard separate tab bars via **Shoe › Settings › Tabs in the Titlebar (New Windows)** or `macos-titlebar-style=native`.
 
 ## Splits
@@ -32,11 +33,11 @@ Split animations are enabled by default and can be toggled with `macos-split-ani
 
 Press <kbd>⌘P</kbd> (**Window › Switch Terminal**) to fuzzy-search and jump to any open window, tab, split, SSH Remote session, or the Quake terminal.
 
-- **Matches everything at once:** Type part of a title, working directory, remote host name, running program, or status (`blocked`, `waiting`, `working`, `done`, `error`). Multi-word and fuzzy queries like `build claude` or `gmml` select the best match immediately.
+- **Matches everything at once:** Type part of a title, working directory, remote host name, running program, or status (`blocked`, `waiting`, `working`, `done`, `error`). Multi-word and fuzzy queries like `build claude` or `gmml` select the best match immediately and show quiet location tags (`Window 2`, `Tab 2`, `Split`, `Quake`) so you always know whether confirming switches windows.
 - **Stable order & muscle memory:** With an empty search field, terminals stay in a fixed structural order (windows in creation order, tabs left-to-right, splits in visual order, with Quake last) so <kbd>⌘1</kbd>–<kbd>⌘9</kbd> and <kbd>⌘0</kbd> never jump around as you switch or as statuses change.
-- **Instant orientation & quiet visual hierarchy:** Opening <kbd>⌘P</kbd> highlights your current terminal in place inside a native macOS Liquid Glass popover (with wrap-around <kbd>↑</kbd>/<kbd>↓</kbd> navigation and subtle row dividers). Clean program and AI-agent icons pair with monochrome inline status pills (`Waiting`, `Error`, `Done`, or progress) and rounded <kbd>⌘1</kbd>–<kbd>⌘0</kbd> shortcut badges; multi-split tabs are grouped with a subtle vertical rail, separate OS windows are divided by a hairline, and minimal icons distinguish a same-tab split refocus from switching to another window.
+- **Window, tab & split tree view:** Opening <kbd>⌘P</kbd> groups your open terminals into a clean tree inside a native macOS Liquid Glass popover, with **Window** section headers (marking the active OS window with a **Current** badge and tab/pane summary), compact **Tab · splits** sub-headers for multi-split tabs, crisp indented tree connectors, and a persistent accent dot on your current terminal so you always see where you are and whether a jump switches tabs, splits, or another OS window. Program and AI-agent icons pair with monochrome inline status pills (`Waiting`, `Error`, `Done`, or progress) and rounded <kbd>⌘1</kbd>–<kbd>⌘0</kbd> shortcut badges locked to a fixed trailing rail.
 
-![Fuzzy Terminal Switcher (Cmd+P) with waiting and error tabs and the titlebar counter pill](../../switcher.webp)
+![Switch Terminal (Cmd+P) tree view with live tab icons, multi-window grouping, and status pills](../../switcher.webp)
 
 ## Command Palette
 

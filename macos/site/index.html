@@ -32,7 +32,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Shoe",
-  "softwareVersion": "1.3.0",
+  "softwareVersion": "1.4.0",
   "description": "A fast, native macOS persistent terminal emulator and multiplexer.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS 14 or later",
@@ -770,10 +770,26 @@ try {
   font-weight: 600;
 }
 .sw-tab-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sw-tab-ico {
+  width: 14px;
+  height: 14px;
+  border-radius: 3.5px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #fff;
+  opacity: 0.78;
+}
+.sw-tab.is-active .sw-tab-ico { opacity: 1; }
+.sw-tab-ico svg { width: 9px; height: 9px; }
 .sw-tab-acc {
   display: inline-flex;
   align-items: center;
@@ -790,7 +806,7 @@ try {
 
 .sw-body {
   position: relative;
-  height: 468px;
+  height: 510px;
   background: #0a0a0b;
 }
 .sw-workspace {
@@ -829,15 +845,15 @@ try {
 
 .sw-panel {
   position: absolute;
-  top: 38px;
+  top: 24px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(520px, calc(100% - 28px));
+  width: min(556px, calc(100% - 28px));
   padding: 8px;
   overflow: hidden;
   border-radius: 22px;
   border: 0.5px solid rgba(255, 255, 255, 0.16);
-  background: rgba(34, 34, 39, 0.82);
+  background: rgba(34, 34, 39, 0.84);
   backdrop-filter: blur(26px) saturate(1.35);
   -webkit-backdrop-filter: blur(26px) saturate(1.35);
   box-shadow: 0 28px 64px -14px rgba(0, 0, 0, 0.72), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
@@ -884,13 +900,125 @@ try {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 6px 10px 6px 10px;
+  gap: 10px;
+  min-height: 48px;
+  padding: 5px 10px 5px 10px;
   border-radius: 14px;
   cursor: pointer;
   transition: background-color 0.1s ease;
 }
+.sw-list.is-tree .sw-row::after { display: none; }
+.sw-row.sw-depth-1 { padding-left: 28px; }
+.sw-row.sw-depth-2 { padding-left: 48px; }
+.sw-hdr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 12px 0 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.58);
+  user-select: none;
+}
+.sw-hdr.is-current { color: rgba(255, 255, 255, 0.90); }
+.sw-hdr.has-div {
+  margin-top: 6px;
+  padding-top: 6px;
+  height: 32px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.11);
+}
+.sw-hdr-ico {
+  width: 14px;
+  height: 14px;
+  display: inline-grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.56);
+  flex-shrink: 0;
+}
+.sw-hdr.is-current .sw-hdr-ico { color: #0a84ff; }
+.sw-hdr-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(10, 132, 255, 0.22);
+  color: #66b2ff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.sw-hdr-meta {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.44);
+}
+.sw-subhdr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 12px 0 28px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+  user-select: none;
+}
+.sw-subhdr-meta {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.42);
+}
+.sw-tree-l, .sw-tree-t, .sw-tree-stem {
+  position: absolute;
+  pointer-events: none;
+}
+.sw-tree-stem {
+  left: 14px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.sw-tree-arm {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 10px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.sw-row.sw-depth-2 .sw-tree-arm { left: 34px; }
+.sw-tree-branch-2 {
+  position: absolute;
+  left: 34px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.sw-tree-branch-2.is-last, .sw-tree-stem.is-last { bottom: 50%; }
+.sw-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sw-cur-accent {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0a84ff;
+  flex-shrink: 0;
+}
+.sw-loc-tag {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56);
+  white-space: nowrap;
+}
+.sw-icon-docker { background: linear-gradient(180deg, #2e8cf0, #1c61c4); }
 .sw-row:not(:last-child)::after {
   content: "";
   position: absolute;
@@ -1708,7 +1836,7 @@ try {
     </button>
   </div>
   <div class="nav-right">
-    <span class="nav-meta" id="nav-meta">Last update: 12/29/26</span>
+    <span class="nav-meta" id="nav-meta">Last update: 1/1/27</span>
     <a class="nav-link is-active" href="./" aria-current="page" tabindex="0">Home</a>
     <a class="nav-link" href="docs/" tabindex="0">Docs</a>
     <a class="nav-link nav-hide-sm" href="docs/changelog/" tabindex="0">Changelog</a>
@@ -1736,7 +1864,7 @@ try {
     </button>
   </div>
   <span class="sr-only" id="copy-status" aria-live="polite"></span>
-  <p class="hero-meta"><a href="docs/changelog/" id="hero-version">v1.3.0</a> · Apple silicon &amp; Intel · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
+  <p class="hero-meta"><a href="docs/changelog/" id="hero-version">v1.4.0</a> · Apple silicon &amp; Intel · Signed &amp; notarized · MIT license · <a href="https://github.com/gobijan/shoe" target="_blank" rel="noopener">View on GitHub</a></p>
 
   <figure class="hero-shot" id="demo">
     <div class="hero-video-frame" id="hero-video-frame">
@@ -1872,12 +2000,12 @@ try {
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
-          <span>Native titlebar tabs, animated splits &amp; Undo Close</span>
+          <span>Titlebar tabs with live program icons, splits &amp; Undo Close</span>
           <span class="muted keys">⌘D · ⌘Z</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <span>Fuzzy Terminal Switcher with stable shortcuts &amp; icons</span>
+          <span>Window, tab &amp; split tree switcher with stable shortcuts</span>
           <span class="muted keys">⌘P</span>
         </li>
         <li>
@@ -1909,8 +2037,8 @@ try {
   <div class="wrap">
     <div class="section-head">
       <p class="label">Switch Terminal · ⌘P</p>
-      <h2>Every split, tab, and agent at a glance.</h2>
-      <p>Jump across local splits, tabs, windows, and SSH hosts without breaking flow. Stable <code>⌘1</code>–<code>⌘0</code> slots turn switching into muscle memory, while icons, split rails, and live status badges show who needs your attention.</p>
+      <h2>Every window, tab, and split at a glance.</h2>
+      <p>Jump across local splits, tabs, OS windows, and SSH hosts without breaking flow. A structured tree view groups every terminal by window, tab, and split while live program icons in tabs and <code>⌘1</code>–<code>⌘0</code> slots turn switching into muscle memory.</p>
     </div>
 
     <div class="sw-stage" id="switcher-demo">
@@ -1941,6 +2069,7 @@ try {
         <button class="tool-btn" type="button" id="sw-toggle" aria-expanded="true" aria-controls="sw-panel">Switch Terminal <kbd>⌘P</kbd></button>
         <button class="tool-btn" type="button" data-sw-query="waiting">Filter: waiting</button>
         <button class="tool-btn" type="button" data-sw-query="claude">Filter: claude</button>
+        <button class="tool-btn" type="button" data-sw-query="docker">Filter: docker</button>
         <button class="tool-btn" type="button" data-sw-query="error">Filter: error</button>
         <button class="tool-btn sw-reset" type="button" id="sw-reset">Reset</button>
       </div>
@@ -1955,13 +2084,13 @@ try {
       </div>
       <div class="sw-fact">
         <div class="sw-fact-k">Icons</div>
-        <div class="sw-fact-t">Instant context</div>
-        <p class="sw-fact-d">Automatic icons recognize Claude, Codex, Antigravity, editors, Git, Docker, and build runners.</p>
+        <div class="sw-fact-t">Tabs &amp; switcher</div>
+        <p class="sw-fact-d">Live icons for Claude, Codex, Antigravity, editors, Git, Docker, and builds appear right in tab titles and ⌘P.</p>
       </div>
       <div class="sw-fact">
-        <div class="sw-fact-k">Structure</div>
-        <div class="sw-fact-t">Splits, tabs &amp; windows</div>
-        <p class="sw-fact-d">Vertical split rails, markers, and the current-pane highlight tell you before you jump where focus lands.</p>
+        <div class="sw-fact-k">Tree view</div>
+        <div class="sw-fact-t">Windows, tabs &amp; splits</div>
+        <p class="sw-fact-d">Window headers, indented split groups, and filtered location tags tell you before you jump where focus lands.</p>
       </div>
       <div class="sw-fact">
         <div class="sw-fact-k">OSC 7501</div>
@@ -2719,43 +2848,50 @@ try {
       term: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5 6.8 8 3.5 11M8.5 11h4"/></svg>',
       claude: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.2v11.6M2.2 8h11.6M3.9 3.9l8.2 8.2M12.1 3.9l-8.2 8.2"/></svg>',
       agy: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 12.6 8 3.2l4.4 9.4M5.3 9.4h5.4"/></svg>',
-      build: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 3.4a3.2 3.2 0 0 0-3.9 4.2L3 10.4a1.2 1.2 0 0 0 1.7 1.7l2.8-2.8a3.2 3.2 0 0 0 4.2-3.9l-1.8 1.8-1.6-1.6 1.4-2.2z"/></svg>'
+      build: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.7 3.4a3.2 3.2 0 0 0-3.9 4.2L3 10.4a1.2 1.2 0 0 0 1.7 1.7l2.8-2.8a3.2 3.2 0 0 0 4.2-3.9l-1.8 1.8-1.6-1.6 1.4-2.2z"/></svg>',
+      docker: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 13 5v6l-5 2.8L3 11V5l5-2.8Z"/><path d="M3 5l5 2.8L13 5M8 7.8v6"/></svg>'
     };
-    const CUR_DOT = '<span class="sw-cur-dot" aria-hidden="true"></span>';
-    const SPLIT_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><line x1="8" y1="3" x2="8" y2="13"/></svg>';
+    const WIN_SVG = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><line x1="2" y1="6.2" x2="14" y2="6.2"/></svg>';
+    const SPLIT_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><line x1="8" y1="3" x2="8" y2="13"/></svg>';
     const RING_SVG = '<svg class="sw-badge-ring" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="rgba(255,255,255,0.20)" stroke-width="1.6"/><circle cx="6" cy="6" r="4.2" fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="1.6" stroke-dasharray="17.8 26.4" stroke-linecap="round" transform="rotate(-90 6 6)"/></svg>';
     const WARN_SVG = '<svg class="sw-badge-err" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1.7 10.6 9.9H1.4Z"/><line x1="6" y1="4.7" x2="6" y2="6.9"/><circle cx="6" cy="8.5" r="0.65" fill="currentColor" stroke="none"/></svg>';
 
     const initialItems = () => [
       {
-        id: 'hx', tab: 0, slot: 1, split: 'top', icon: 'ed',
+        id: 'hx', win: 1, tab: 0, slot: 1, split: 'top', icon: 'ed',
         title: 'macos/switcher.m', sub: '~/Work/shoe · hx',
-        search: 'macos/switcher.m shoe hx editor split',
+        search: 'macos/switcher.m shoe hx editor split window 1',
         status: null, stateText: ''
       },
       {
-        id: 'shell', tab: 0, slot: 2, split: 'bottom', icon: 'term',
+        id: 'shell', win: 1, tab: 0, slot: 2, split: 'bottom', icon: 'term',
         title: '~/Work/shoe', sub: '~/Work/shoe · bash',
-        search: 'shoe bash terminal split',
+        search: 'shoe bash terminal split window 1',
         status: null, stateText: ''
       },
       {
-        id: 'claude', tab: 1, slot: 3, split: null, icon: 'claude',
+        id: 'claude', win: 1, tab: 1, slot: 3, split: null, icon: 'claude',
         title: 'claude · api-server', sub: 'Approve migration 014_sessions.sql · ~/Work/api',
-        search: 'claude api-server waiting blocked approve migration agent',
+        search: 'claude api-server waiting blocked approve migration agent window 1',
         status: 'wait', stateText: 'waiting'
       },
       {
-        id: 'agy', tab: 2, slot: 4, split: null, icon: 'agy',
+        id: 'agy', win: 1, tab: 2, slot: 4, split: null, icon: 'agy',
         title: 'agy · release-docs', sub: 'Updating docs and screenshots · ~/Work/shoe',
-        search: 'agy antigravity release-docs working progress 68% agent',
+        search: 'agy antigravity release-docs working progress 68% agent window 1',
         status: 'work', stateText: '68%'
       },
       {
-        id: 'make', tab: 3, slot: 5, split: null, icon: 'build',
+        id: 'make', win: 1, tab: 3, slot: 5, split: null, icon: 'build',
         title: 'make sanitize', sub: '1 test failed · ~/Work/shoe',
-        search: 'make sanitize error failed test build',
+        search: 'make sanitize error failed test build window 1',
         status: 'err', stateText: 'error'
+      },
+      {
+        id: 'docker', win: 2, tab: 0, slot: 6, split: null, icon: 'docker',
+        title: 'docker · prod-stack', sub: 'prod · ~/deploy',
+        search: 'docker prod-stack container remote window 2',
+        status: null, stateText: ''
       }
     ];
 
@@ -2775,6 +2911,16 @@ try {
 
     function renderWorkspace() {
       const cur = itemById(currentId);
+      if (cur.win === 2) {
+        swWs.innerHTML =
+          `<pre class="sw-pane is-focused">` +
+          `<span class="b">docker</span> <span class="dim">prod · ~/deploy (Window 2)</span>\n\n` +
+          `  <span class="ok">●</span> api-gateway      <span class="dim">Up 14 days   0.0.0.0:443-&gt;8443/tcp</span>\n` +
+          `  <span class="ok">●</span> postgres-17      <span class="dim">Up 14 days   5432/tcp</span>\n` +
+          `  <span class="ok">●</span> worker-queue     <span class="dim">Up 3 hours   healthy</span>\n\n` +
+          `<span class="kw">prod</span> <span class="dim">&gt;</span> <span class="cur"></span></pre>`;
+        return;
+      }
       const tabIdx = cur.tab;
       if (tabIdx === 0) {
         swWs.innerHTML =
@@ -2829,7 +2975,8 @@ try {
     }
 
     function renderTabs() {
-      const curTab = itemById(currentId).tab;
+      const cur = itemById(currentId);
+      const curTab = cur.win === 1 ? cur.tab : -1;
       const alertCount = items.filter((x) => x.status === 'wait' || x.status === 'err').length;
       swTbBtn.classList.toggle('has-alerts', alertCount > 0);
       swTbDot.hidden = alertCount === 0;
@@ -2840,13 +2987,14 @@ try {
         btn.className = 'sw-tab' + (t.idx === curTab ? ' is-active' : '');
         btn.setAttribute('role', 'tab');
         btn.setAttribute('aria-selected', t.idx === curTab ? 'true' : 'false');
-        const item = itemById(t.itemId);
+        const focusedItem = (t.idx === 0 && cur.win === 1 && cur.tab === 0) ? cur : itemById(t.itemId);
         let badge = '';
-        if (item.status === 'wait') badge = '<span class="sw-badge-dot" aria-hidden="true"></span>';
-        else if (item.status === 'work') badge = RING_SVG;
-        else if (item.status === 'err') badge = WARN_SVG;
+        if (focusedItem.status === 'wait') badge = '<span class="sw-badge-dot" aria-hidden="true"></span>';
+        else if (focusedItem.status === 'work') badge = RING_SVG;
+        else if (focusedItem.status === 'err') badge = WARN_SVG;
+        const tabIcon = `<span class="sw-tab-ico sw-icon-${focusedItem.icon}" aria-hidden="true">${ICON_SVGS[focusedItem.icon]}</span>`;
         btn.innerHTML =
-          `<span class="sw-tab-title">${t.title}</span>` +
+          `<span class="sw-tab-title">${tabIcon}<span>${focusedItem.title}</span></span>` +
           `<span class="sw-tab-acc">${badge}<span class="sw-tab-key">${t.key}</span></span>`;
         btn.addEventListener('click', () => jumpTo(t.itemId, false));
         return btn;
@@ -2860,39 +3008,98 @@ try {
         return;
       }
       selected = (idx + shown.length) % shown.length;
-      [...swList.children].forEach((li, i) => li.setAttribute('aria-selected', i === selected ? 'true' : 'false'));
+      const rowEls = [...swList.querySelectorAll('.sw-row')];
+      rowEls.forEach((li, i) => li.setAttribute('aria-selected', i === selected ? 'true' : 'false'));
       swIn.setAttribute('aria-activedescendant', 'sw-row-' + selected);
     }
 
     function renderList() {
       const q = swIn.value.trim().toLowerCase();
       const words = q ? q.split(/\s+/) : [];
+      const cur = itemById(currentId);
       shown = items.filter((it) => {
         if (!words.length) return true;
         const hay = `${it.title} ${it.sub} ${it.search} ${it.stateText} ${it.id === currentId ? 'current' : ''}`.toLowerCase();
         return words.every((w) => hay.includes(w));
       });
-      const showSplitRails = !q && shown.length === items.length;
-      swList.replaceChildren(...shown.map((it, i) => {
+      const tree = !q && shown.length === items.length;
+      swList.classList.toggle('is-tree', tree);
+      const nodes = [];
+
+      const makeRow = (it, i, depth, stemClass, branchClass) => {
         const li = document.createElement('li');
         li.id = 'sw-row-' + i;
-        li.className = 'sw-row';
+        li.className = 'sw-row' + (depth ? ' sw-depth-' + depth : '');
         li.setAttribute('role', 'option');
         const isCur = it.id === currentId;
-        const rail = showSplitRails && it.split
-          ? `<span class="sw-rail sw-rail-${it.split}" aria-hidden="true"></span>` : '';
+        const isOtherWin = it.win !== cur.win;
+        const isSameTabSplit = !isCur && !isOtherWin && it.tab === cur.tab && it.split;
+        let guides = '';
+        if (tree) {
+          if (stemClass) guides += `<span class="sw-tree-stem ${stemClass}" aria-hidden="true"></span>`;
+          if (branchClass) guides += `<span class="sw-tree-branch-2 ${branchClass}" aria-hidden="true"></span>`;
+          guides += '<span class="sw-tree-arm" aria-hidden="true"></span>';
+        }
         let stateHtml = '';
         if (it.status === 'wait') stateHtml = `<span class="sw-state-pill"><span class="sw-state-dot-accent" aria-hidden="true"></span>Waiting</span>`;
         else if (it.status === 'work') stateHtml = `<span class="sw-state-pill is-work">${RING_SVG}${it.stateText}</span>`;
         else if (it.status === 'err') stateHtml = `<span class="sw-state-pill">${WARN_SVG}Error</span>`;
-        const scopeGlyph = isCur ? `<span class="sw-scope">${CUR_DOT}</span>` : (it.split ? `<span class="sw-scope">${SPLIT_SVG}</span>` : '');
+        const locTag = !tree
+          ? (isOtherWin ? `<span class="sw-loc-tag">Window ${it.win}</span>`
+            : isSameTabSplit ? '<span class="sw-loc-tag">Split</span>'
+            : !isCur && it.win === 1 ? `<span class="sw-loc-tag">Tab ${it.tab + 1}</span>` : '')
+          : '';
+        const scopeGlyph = isOtherWin
+          ? `<span class="sw-scope" title="Other window">${WIN_SVG}</span>`
+          : (isSameTabSplit ? `<span class="sw-scope" title="Split in current tab">${SPLIT_SVG}</span>` : '');
+        const curDot = isCur ? '<span class="sw-cur-accent" aria-hidden="true"></span>' : '';
         li.innerHTML =
-          `${rail}<span class="sw-icon sw-icon-${it.icon}">${ICON_SVGS[it.icon]}</span>` +
-          `<span class="sw-text"><span class="sw-title">${it.title}</span><span class="sw-sub">${it.sub}</span></span>` +
-          `<span class="sw-meta">${stateHtml}${scopeGlyph}<span class="sw-key-pill">⌘${it.slot}</span></span>`;
+          `${guides}<span class="sw-icon sw-icon-${it.icon}">${ICON_SVGS[it.icon]}</span>` +
+          `<span class="sw-text"><span class="sw-title-row"><span class="sw-title">${it.title}</span>${curDot}</span><span class="sw-sub">${it.sub}</span></span>` +
+          `<span class="sw-meta">${locTag}${scopeGlyph}${stateHtml}<span class="sw-key-pill">⌘${it.slot}</span></span>`;
         li.addEventListener('click', () => jumpTo(it.id, true));
         return li;
-      }));
+      };
+
+      if (tree) {
+        const makeHdr = (winNum, meta, hasDiv) => {
+          const li = document.createElement('li');
+          const isCurWin = cur.win === winNum;
+          li.className = 'sw-hdr' + (isCurWin ? ' is-current' : '') + (hasDiv ? ' has-div' : '');
+          li.setAttribute('role', 'presentation');
+          li.innerHTML =
+            `<span class="sw-hdr-ico" aria-hidden="true">${WIN_SVG}</span>` +
+            `<span>Window ${winNum}</span>` +
+            (isCurWin ? '<span class="sw-hdr-badge">Current</span>' : '') +
+            `<span class="sw-hdr-meta">${meta}</span>`;
+          return li;
+        };
+        const makeSub = (label, meta) => {
+          const li = document.createElement('li');
+          li.className = 'sw-subhdr';
+          li.setAttribute('role', 'presentation');
+          li.innerHTML =
+            '<span class="sw-tree-stem" aria-hidden="true"></span>' +
+            '<span class="sw-tree-arm" aria-hidden="true"></span>' +
+            `<span class="sw-scope" aria-hidden="true">${SPLIT_SVG}</span>` +
+            `<span>${label}</span><span class="sw-subhdr-meta">· ${meta}</span>`;
+          return li;
+        };
+
+        nodes.push(makeHdr(1, '4 tabs · 5 panes', false));
+        nodes.push(makeSub('Tab 1', '2 splits'));
+        nodes.push(makeRow(shown[0], 0, 2, 'is-mid', 'is-mid'));
+        nodes.push(makeRow(shown[1], 1, 2, 'is-mid', 'is-last'));
+        nodes.push(makeRow(shown[2], 2, 1, 'is-mid', ''));
+        nodes.push(makeRow(shown[3], 3, 1, 'is-mid', ''));
+        nodes.push(makeRow(shown[4], 4, 1, 'is-last', ''));
+        nodes.push(makeHdr(2, '1 terminal', true));
+        nodes.push(makeRow(shown[5], 5, 1, 'is-last', ''));
+      } else {
+        shown.forEach((it, i) => nodes.push(makeRow(it, i, 0, '', '')));
+      }
+
+      swList.replaceChildren(...nodes);
       swIn.setAttribute('aria-expanded', shown.length > 0 ? 'true' : 'false');
       const curIdx = !q ? shown.findIndex((x) => x.id === currentId) : 0;
       selectSwRow(curIdx >= 0 ? curIdx : 0);

@@ -1,5 +1,75 @@
 [
   {
+    "tag_name": "v1.3.0",
+    "name": "Shoe 1.3.0",
+    "published_at": "2026-12-29T00:12:25Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.3.0",
+    "body": "* Connections (`Shift+Cmd+K`) now includes a search bar with keyboard navigation and shows `~/.ssh/config` details (`User`, `HostName`, `Port`, and `ProxyJump`) right in the server list.\n* Connections (`Shift+Cmd+K`) automatically discovers reachable Tailscale peers when Tailscale is running, deduplicated against your SSH config while keeping menus and the Command Palette uncluttered.\n* Added `shoe @ copy` and `shoe @ paste` to copy and read text or images (PNG, JPEG, TIFF, up to 15 MB) locally and over SSH, including inside `tmux` and pipelines. Over SSH, both require keyboard focus on the calling terminal and respect `[security] osc52`.\n* Added **Shoe > Settings > Clipboard (OSC 52)** to configure clipboard access live without editing `shoe.ini`, and hardened OSC 52 against invalid UTF-8 bytes so copies never fail silently.\n* Fixed: `~/.ssh/config` parsing now handles `Host = alias`, quoted `Include` paths with spaces, global directives before the first `Host`, and `Match all` blocks cleanly."
+  },
+  {
+    "tag_name": "v1.2.4",
+    "name": "Shoe 1.2.4",
+    "published_at": "2026-12-23T14:16:36Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.2.4",
+    "body": "* Updated the terminal core to upstream foot 1.29.0 (plus post-1.29.0 fixes).\n* Optional config includes in `shoe.ini`: prepend `-` to an `include=` path (e.g. `include=-~/.config/shoe/local.ini`) to ignore missing files instead of failing to load; View › Theme recognizes optional theme includes too.\n* Fixed: `-D` / `--working-directory` now handles directory paths containing `:`, rapid notifications with the same ID reliably replace earlier ones when using a custom notification command, and zsh completion now lists `-S` for `--log-no-syslog`."
+  },
+  {
+    "tag_name": "v1.2.3",
+    "name": "Shoe 1.2.3",
+    "published_at": "2026-12-21T10:23:59Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.2.3",
+    "body": "* Status pills (**Working**, **Permission**, **Done**, **Error**) in **Switch Terminal** (`⌘P`) now stay aligned to a fixed column right next to the `⌘1`–`⌘0` shortcut badges, and window/split scope icons sit to their left so rows no longer shift horizontally."
+  },
+  {
+    "tag_name": "v1.2.2",
+    "name": "Shoe 1.2.2",
+    "published_at": "2026-12-20T22:41:43Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.2.2",
+    "body": "* Cleaner AI session titles everywhere (tabs, titlebar, **Switch Terminal**, notifications, and `shoe @ ls`): OSC 7501 session titles from tools like Antigravity now appear as the main title and stay visible after viewing a finished terminal until you return to the shell prompt; leading spinner prefixes from Claude Code, Gemini CLI, and Codex are stripped automatically; and `shoe @ status` now supports `--title=TITLE`.\n* Added a dedicated **Grok** icon in **Switch Terminal** (`⌘P`), stripped noisy CLI flags (such as `--conversation=4`) from shell auto-titles, and removed the stray center dot next to shortcut badges.\n* Native tabs now share the same smooth spinning/pulsing progress ring while a program is working (respecting Reduce Motion and stopping cleanly when idle), and finished tabs now show a quiet sage-green dot instead of a checkmark (paired with an accent dot when waiting and a subtle warning triangle on error).\n* Fixed: the close button in About Shoe, Welcome to Shoe, and Update windows is visible again on macOS 26 and later (including across Dark/Light switches), and modal windows always load Shoe's app icon reliably."
+  },
+  {
+    "tag_name": "v1.2.1",
+    "name": "Shoe 1.2.1",
+    "published_at": "2026-12-20T20:37:07Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.2.1",
+    "body": "* Native Liquid Glass button for **Switch Terminal** in the titlebar on macOS 26 and later: circular when idle and expanding into a capsule with a count when terminals need attention (macOS 14 and 15 keep the borderless pill).\n* **Switch Terminal** (`⌘P`) now animates working badges: tasks without a reported percentage show a smooth spinning ring with a subtle pulse, while determinate progress rings gently pulse at their exact percentage (respecting Reduce Motion).\n* Indeterminate working badges in tabs now show a dotted ring instead of a static partial arc, so only real reported percentages appear as progress rings."
+  },
+  {
+    "tag_name": "v1.2.0",
+    "name": "Shoe 1.2.0",
+    "published_at": "2026-12-20T11:27:33Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.2.0",
+    "body": "* Live theme preview in the Command Palette: open `⇧⌘P` and choose **Select Theme…** (or **View › Theme › Select Theme…**) to preview all bundled themes in real time as you arrow through or filter them. Press Return to save or Escape to revert without touching `shoe.ini`.\n* Redesigned welcome assistant (**Shoe › Welcome to Shoe…**) with visual Appearance, Classic/Glass window style, and Tab bar cards, a System Permissions manager (Full Disk Access, Screen Recording, Notifications), one-click CLI installation, and automatic config migration detection for Ghostty, iTerm2, Kitty, Alacritty, WezTerm, and tmux.\n* Solid Grok-toned surfaces across About, Updates, Agents, Permissions, and Onboarding dialogs for crisper contrast in both Dark and Light mode.\n* Cleaner **Switch Terminal** (`⌘P`) rows: eliminates duplicate paths on abbreviated shell titles, automatically disambiguates colliding folders, and tightens title/subtitle spacing."
+  },
+  {
+    "tag_name": "v1.1.2",
+    "name": "Shoe 1.1.2",
+    "published_at": "2026-12-19T13:14:11Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.1.2",
+    "body": "* Native macOS window frames for About Shoe, Software Update, Onboarding, and Agents setup, with standard close buttons and clean dark-mode edges.\n* Softer, popover-style shadows for Command Palette (`Shift+Cmd+P`), Switch Terminal (`Cmd+P`), and Change a Shortcut…, without dark border artifacts.\n* Titlebar and tab bar pills now match your terminal theme color cleanly on macOS 26 and 27.\n* macOS window tiling shortcuts (`Fn+Control+F`, `C`, `R`, and arrows) now work in Shoe while plain `Control` combinations stay in the terminal."
+  },
+  {
+    "tag_name": "v1.1.1",
+    "name": "Shoe 1.1.1",
+    "published_at": "2026-12-18T15:57:58Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.1.1",
+    "body": "* Refreshed the Shoe app icon with two open lace notches instead of three for cleaner legibility in the Dock, matched across the terminal banner and website artwork.\n* Redesigned the update window to match About Shoe, with the title above the version badge, a top-right close button, and a quieter \"Done\" footer when Shoe is up to date.\n* Clicking the version badge in the update window now opens the changelog directly at that version (About Shoe keeps click-to-copy).\n* Fixed: the update and About Shoe windows no longer open with an automatic blue focus ring."
+  },
+  {
+    "tag_name": "v1.1.0",
+    "name": "Shoe 1.1.0",
+    "published_at": "2026-12-18T14:05:07Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.1.0",
+    "body": "* Native macOS Liquid Glass surfaces for About Shoe, updates, Switch Terminal, Command Palette, shortcut capture, agent setup, and the welcome assistant on macOS 26 and later (with translucent materials preserved on macOS 14 and 15).\n* Quiet monochrome status glyphs in tabs (done check, waiting dot, progress ring, and warning triangle instead of colored circles) paired with a compact accent-tinted counter pill in the titlebar showing how many terminals need attention.\n* Refreshed Switch Terminal (`⌘P`) popover with taller rows, subtle horizontal dividers, clean program icons, monochrome inline status pills, and rounded `⌘1`–`⌘0` shortcut badges.\n* New translucent About Shoe window with a click-to-copy version badge, and a matching built-in update window for all Sparkle update steps and post-upgrade restarts.\n* First-run welcome assistant for choosing appearance, curated themes, coding agent setup, CLI link, notifications, and optional config migration (also available anytime via Shoe › Welcome to Shoe…).\n* Styled drag-and-drop `Shoe-1.1.0.dmg` installer alongside the `.zip` archive used for Sparkle updates and Homebrew.\n* Fixed: tightened buffer-size overflow checks on internal IPC and session buffers."
+  },
+  {
+    "tag_name": "v1.0.9",
+    "name": "Shoe 1.0.9",
+    "published_at": "2026-12-17T08:12:15Z",
+    "html_url": "https://github.com/gobijan/shoe/releases/tag/v1.0.9",
+    "body": "* Fixed: in full screen without tabs, the window title now stays centered in the titlebar instead of overlapping the Switch Terminal button, and clicking that button while Switch Terminal is open cleanly closes it and returns focus to your terminal.\n* Fixed: background app updates now resume and install reliably without failing with \"Failed to resume installing update.\""
+  },
+  {
     "tag_name": "v1.0.8",
     "name": "Shoe 1.0.8",
     "published_at": "2026-12-16T17:14:23Z",
