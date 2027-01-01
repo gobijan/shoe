@@ -1866,7 +1866,9 @@ decsixel_generic(struct terminal *term, uint8_t c)
              * path in sixel_add().
              */
             term->sixel.pos.col = 0;
-            term->sixel.image.p = &term->sixel.image.data[term->sixel.pos.row * term->sixel.image.width];
+            term->sixel.image.p = term->sixel.image.data != NULL
+                ? &term->sixel.image.data[term->sixel.pos.row * term->sixel.image.width]
+                : NULL;
         }
         break;
 
@@ -1874,7 +1876,9 @@ decsixel_generic(struct terminal *term, uint8_t c)
         term->sixel.pos.row += 6 * term->sixel.pan;
         term->sixel.pos.col = 0;
         term->sixel.image.bottom_pixel = 0;
-        term->sixel.image.p = &term->sixel.image.data[term->sixel.pos.row * term->sixel.image.width];
+        term->sixel.image.p = term->sixel.image.data != NULL
+            ? &term->sixel.image.data[term->sixel.pos.row * term->sixel.image.width]
+            : NULL;
 
         if (term->sixel.pos.row >= term->sixel.image.alloc_height) {
             if (!resize_vertically(term, term->sixel.pos.row + 6 * term->sixel.pan))
