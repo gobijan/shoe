@@ -1607,6 +1607,7 @@ drop_side(NSPoint p, struct split_rect r)
 
     self.window.title = win->title != NULL
         ? [NSString stringWithUTF8String:win->title] : @"Shoe";
+    window_refresh_icon(win);
 
     [self updateDecorations];
     tabs_window_colors_changed(win);

@@ -1,4 +1,5 @@
 #import "app.h"
+#import "icons.h"
 #import "session-layout.h"
 #import "split-view.h"
 #import "view.h"
@@ -723,6 +724,7 @@ wayl_win_init(struct terminal *term, const char *token)
         nswindow.delegate = delegate;
 
         win->nswindow = (void *)CFBridgingRetain(nswindow);
+        window_refresh_icon(win);
     }
 
     surface_init(win, &win->surface, view.gridLayer);
@@ -1032,6 +1034,48 @@ wayl_win_set_title(struct wl_window *win, const char *title)
     NSString *final_title = str != nil ? str : @"Shoe";
     if (![nswin.title isEqualToString:final_title])
         nswin.title = final_title;
+    window_refresh_icon(win);
+}
+
+void
+window_refresh_icon(struct wl_window *win)
+{
+    if (win == NULL || win->nswindow == NULL || win->quake || win->term == NULL)
+        return;
+
+    FootSplitView *splits = splits_of(win);
+    if (splits != nil && splits.focused != win)
+        return;
+
+    const FootProgramIconKind kind = program_icon_for_terminal(win->term);
+    tabs_window_set_icon(nswindow_of(win), (int)kind);
+}
+
+void
+window_refresh_icon_soon(struct wl_window *win)
+{
+    if (win == NULL || win->nswindow == NULL || win->quake)
+        return;
+
+    if (win->switcher_id == 0)
+        win->switcher_id = switcher_next_id();
+    const uint64_t target_id = win->switcher_id;
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        struct wayland *wayl = app_wayland();
+        if (wayl == NULL)
+            return;
+        tll_foreach(wayl->terms, it) {
+            struct wl_window *w = it->item->window;
+            if (w != NULL && w->switcher_id == target_id &&
+                !it->item->shutdown.in_progress)
+            {
+                window_refresh_icon(w);
+                break;
+            }
+        }
+    });
 }
 
 void

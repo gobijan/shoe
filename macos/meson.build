@@ -441,6 +441,7 @@ shoe = executable(
   'about.m',
   'onboarding.m',
   'picker.m', 'picker.h',
+  'icons.m', 'icons.h',
   'palette.m',
   'switcher.m',
   'ports.m', 'ports.h',

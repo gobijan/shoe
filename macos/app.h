@@ -384,6 +384,7 @@ void tabs_window_colors_changed(struct wl_window *win);
  */
 void tabs_window_set_status(NSWindow *window, int state, int progress, NSString *tip);
 void tabs_window_set_waiting(NSWindow *window, int state, NSUInteger count, NSString *detail);
+void tabs_window_set_icon(NSWindow *window, int icon_kind);
 
 /*
  * status-view.m: the pane got or lost the focus, or is gone: what its
@@ -433,6 +434,10 @@ const char *window_display_title(const struct wl_window *win);
 
 /* Reapply the window/tab title (e.g. after an OSC 7501 session title changes) */
 void window_refresh_title(struct wl_window *win);
+
+/* Update the window/tab program icon (and optionally recheck after exec) */
+void window_refresh_icon(struct wl_window *win);
+void window_refresh_icon_soon(struct wl_window *win);
 
 /*
  * foot @ launch: a new terminal that runs 'argv' (argc 0: the shell)

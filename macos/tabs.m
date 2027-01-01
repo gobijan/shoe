@@ -1,4 +1,5 @@
 #import "app.h"
+#import "icons.h"
 #import "session-layout.h"
 #import "split-view.h"
 
@@ -34,8 +35,10 @@
  */
 
 @interface FootWindow : NSWindow <NSToolbarDelegate>
+@property (nonatomic, readonly) FootProgramIconKind programIcon;
 - (instancetype)initWithContentRect:(NSRect)rect titlebarTabs:(BOOL)titlebar_tabs;
 - (void)relabel;
+- (void)setProgramIcon:(FootProgramIconKind)icon;
 - (void)setStatus:(enum status_state)state progress:(int)progress toolTip:(NSString *)tip;
 - (void)setWaitingState:(enum status_state)state count:(NSUInteger)count detail:(NSString *)detail;
 - (void)setTitlebarColor:(NSColor *)color;
@@ -624,6 +627,12 @@ make_title_label(void)
     enum status_state _status;
     int _progress;
 
+    /* Program/agent icon shown next to the tab and titlebar title */
+    FootProgramIconKind _programIcon;
+    BOOL _displayedIconActive;
+    FootProgramIconKind _displayedIcon;
+    NSString *_displayedTitle;
+
     /* macos-titlebar-style=tabs */
     BOOL _titlebarTabs;
     FootTitleLabel *_titleLabel;
@@ -771,6 +780,8 @@ make_title_label(void)
             [self styleTabBarInContainer:container != nil ? container : titlebar];
         }
     }
+
+    [self updateDisplayedTitles];
 }
 
 - (void)setStatus:(enum status_state)state progress:(int)progress toolTip:(NSString *)tip
@@ -785,6 +796,72 @@ make_title_label(void)
     _status = state;
     _progress = progress;
     [self relabel];
+}
+
+- (FootProgramIconKind)programIcon
+{
+    return _programIcon;
+}
+
+- (void)setProgramIcon:(FootProgramIconKind)icon
+{
+    if (icon < 0 || icon >= FootProgramIconCount)
+        icon = FootProgramIconShell;
+    if (_programIcon == icon)
+        return;
+    _programIcon = icon;
+    [self updateDisplayedTitles];
+}
+
+- (NSAttributedString *)attributedTitleWithIcon:(BOOL)active forLabel:(BOOL)forLabel
+{
+    NSString *title = self.title.length > 0 ? self.title : (forLabel ? @" " : @"");
+    NSTextAttachment *att = [[NSTextAttachment alloc] init];
+    att.image = program_icon_tab_image(_programIcon, active);
+    att.bounds = CGRectMake(0.0, -2.8, 13.5, 13.5);
+
+    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
+    [out appendAttributedString:[NSAttributedString attributedStringWithAttachment:att]];
+    if (title.length > 0) {
+        NSString *text = [@" " stringByAppendingString:title];
+        [out appendAttributedString:[[NSAttributedString alloc] initWithString:text]];
+    }
+
+    if (forLabel) {
+        NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
+        para.alignment = NSTextAlignmentCenter;
+        para.lineBreakMode = NSLineBreakByTruncatingTail;
+        [out addAttributes:@{
+            NSFontAttributeName: [NSFont titleBarFontOfSize:0],
+            NSParagraphStyleAttributeName: para,
+        } range:NSMakeRange(0, out.length)];
+    }
+    return out;
+}
+
+- (void)updateDisplayedTitles
+{
+    NSString *title = self.title != nil ? self.title : @"";
+    const BOOL active = self.isKeyWindow || self.isMainWindow ||
+        self.tabGroup.selectedWindow == self;
+
+    if (_displayedTitle != nil && [_displayedTitle isEqualToString:title] &&
+        _displayedIcon == _programIcon && _displayedIconActive == active)
+    {
+        return;
+    }
+
+    _displayedTitle = [title copy];
+    _displayedIcon = _programIcon;
+    _displayedIconActive = active;
+
+    self.tab.attributedTitle = [self attributedTitleWithIcon:active forLabel:NO];
+
+    if (_titleLabel != nil || _fullScreenTitleLabel != nil) {
+        NSAttributedString *labelTitle = [self attributedTitleWithIcon:active forLabel:YES];
+        _titleLabel.attributedStringValue = labelTitle;
+        _fullScreenTitleLabel.attributedStringValue = labelTitle;
+    }
 }
 
 - (void)becomeKeyWindow
@@ -1010,10 +1087,7 @@ make_title_label(void)
 - (void)setTitle:(NSString *)title
 {
     [super setTitle:title];
-
-    /* Not empty: NSToolbar removes items without a size */
-    _titleLabel.stringValue = title.length > 0 ? title : @" ";
-    _fullScreenTitleLabel.stringValue = title != nil ? title : @"";
+    [self updateDisplayedTitles];
 }
 
 - (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar
@@ -1046,6 +1120,7 @@ make_title_label(void)
     [super becomeMainWindow];
     _titleLabel.textColor = NSColor.labelColor;
     _fullScreenTitleLabel.textColor = NSColor.labelColor;
+    [self updateDisplayedTitles];
 
     /* Only the main window of the tabs has the tab bar */
     if (_titlebarTabs) {
@@ -1076,6 +1151,7 @@ make_title_label(void)
     [super resignMainWindow];
     _titleLabel.textColor = NSColor.secondaryLabelColor;
     _fullScreenTitleLabel.textColor = NSColor.secondaryLabelColor;
+    [self updateDisplayedTitles];
 }
 
 /* The view in the titlebar (out of the window, in full screen) */
@@ -1483,6 +1559,13 @@ tabs_window_set_waiting(NSWindow *window, int state, NSUInteger count, NSString 
 {
     if ([window isKindOfClass:[FootWindow class]])
         [(FootWindow *)window setWaitingState:state count:count detail:detail];
+}
+
+void
+tabs_window_set_icon(NSWindow *window, int icon_kind)
+{
+    if ([window isKindOfClass:[FootWindow class]])
+        [(FootWindow *)window setProgramIcon:(FootProgramIconKind)icon_kind];
 }
 
 void

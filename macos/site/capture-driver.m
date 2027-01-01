@@ -358,8 +358,7 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
                 }
             }
 
-            /* Draw crisp 2x tab title centered in the pill */
-            NSString *title = tabWin.title.length > 0 ? tabWin.title : @"Shoe";
+            /* Draw crisp 2x tab title (with program icon attachment if present) centered in the pill */
             NSFont *font = [NSFont systemFontOfSize:12.0
                                              weight:(i == selIdx) ? NSFontWeightSemibold : NSFontWeightMedium];
             NSColor *color = (i == selIdx)
@@ -373,6 +372,15 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
                 NSForegroundColorAttributeName: color,
                 NSParagraphStyleAttributeName: para,
             };
+            NSAttributedString *baseAttr = tabWin.tab.attributedTitle;
+            NSMutableAttributedString *drawAttr = nil;
+            if (baseAttr != nil && baseAttr.length > 0) {
+                drawAttr = [baseAttr mutableCopy];
+                [drawAttr addAttributes:attrs range:NSMakeRange(0, drawAttr.length)];
+            } else {
+                NSString *title = tabWin.title.length > 0 ? tabWin.title : @"Shoe";
+                drawAttr = [[NSMutableAttributedString alloc] initWithString:title attributes:attrs];
+            }
             CGFloat textH = ceil(font.ascender - font.descender);
             CGFloat padSide = MAX(14.0, rightInset);
             CGFloat maxW = bRect.size.width - padSide * 2.0;
@@ -384,13 +392,12 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
                 bRect.origin.x + padSide,
                 round((CGRectGetMidY(bRect) - textH * 0.5) * scale) / scale,
                 maxW,
-                textH + 2.0);
+                textH + 4.0);
             NSGraphicsContext *nsCtx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
             [NSGraphicsContext saveGraphicsState];
             [NSGraphicsContext setCurrentContext:nsCtx];
-            [title drawWithRect:textRect
-                        options:(NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine)
-                     attributes:attrs];
+            [drawAttr drawWithRect:textRect
+                           options:(NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine)];
             [NSGraphicsContext restoreGraphicsState];
         }
     }

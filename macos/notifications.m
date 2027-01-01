@@ -273,13 +273,18 @@ wayl_command_executed(struct terminal *term)
     win->command_running = true;
     clock_gettime(CLOCK_MONOTONIC, &win->command_started);
     control_command(term, NULL);
+    window_refresh_icon(win);
+    window_refresh_icon_soon(win);
 }
 
 void
 wayl_command_finished(struct terminal *term, const char *status)
 {
     struct wl_window *win = term->window;
-    if (win == NULL || !win->command_running)
+    if (win == NULL)
+        return;
+    window_refresh_icon(win);
+    if (!win->command_running)
         return;
     win->command_running = false;
     control_command(term, status);
