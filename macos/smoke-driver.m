@@ -1735,7 +1735,14 @@ poll_action(void)
     }
 
     if ([action isEqualToString:@"onboardingTest"]) {
-        onboarding_test();
+        @try {
+            onboarding_test();
+        } @catch (NSException *e) {
+            write_json(@"onboarding_test", @{
+                @"error": [NSString stringWithFormat:@"exception %@: %@",
+                           e.name ?: @"", e.reason ?: @""],
+            });
+        }
         return;
     }
 

@@ -76,9 +76,11 @@ def run(*args, expect=0, env=None):
     return proc.stdout
 
 
-def wait_for(path):
+def wait_for(path, proc=None):
     deadline = time.time() + TIMEOUT
     while not os.path.exists(path):
+        if proc is not None and proc.poll() is not None:
+            raise Failure(f'{path}: not created (process exited with code {proc.returncode})')
         if time.time() > deadline:
             raise Failure(f'{path}: not created')
         time.sleep(.05)
@@ -1658,7 +1660,7 @@ class Tests:
             t.wait('the window', lambda got: len(got) == 1)
             t.perform('onboardingTest')
             path = os.path.join(t.tmp, 'onboarding_test')
-            wait_for(path)
+            wait_for(path, proc=t.foot)
             with open(path) as f:
                 res = json.load(f)
             if (res.get('error') or
@@ -1687,7 +1689,12 @@ class Tests:
                         'alpha=1' not in cfg or
                         'initial-color-theme=dark' not in cfg):
                     raise Failure(f'onboarding config mismatch:\n{cfg}')
-        finally:
+        except BaseException as exc:
+            out = t.quit()
+            if isinstance(exc, Failure) and out.strip():
+                raise Failure(f'{exc}\n{out}') from exc
+            raise
+        else:
             out = t.quit()
 
         if t.foot.returncode != 0:
