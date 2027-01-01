@@ -11,6 +11,7 @@
 #include "log.h"
 #include "debug.h"
 #include "grid.h"
+#include "session.h"
 #include "terminal.h"
 #include "uri.h"
 #include "url-mode.h"
@@ -128,6 +129,10 @@ hints_show(struct terminal *term, enum hint hint)
 static bool
 file_at(const struct terminal *term, const char *path, char full[static PATH_MAX])
 {
+    /* Files on another machine aren't on this Mac's filesystem */
+    if (term->session != NULL && session_link_host(term->session) != NULL)
+        return false;
+
     const char *home = getenv("HOME");
 
     if (path[0] == '~' && (path[1] == '/' || path[1] == '\0') && home != NULL)

@@ -107,6 +107,10 @@ static void answered(uint64_t upload, bool done, const char *path, const char *e
 /* More pieces of the file, as far as they may be sent ahead of their answers */
 - (void)send
 {
+    /* Keep self alive if disconnect() inside send_msg() removes us from uploads */
+    __attribute__((objc_precise_lifetime)) FootUpload *stay = self;
+    (void)stay;
+
     while (!_all && _ahead < AHEAD) {
         NSData *piece = nil;
         @try {

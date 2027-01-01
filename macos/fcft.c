@@ -388,6 +388,10 @@ parse_features(const char *features)
         }
 
         CFStringRef tag = cfstring_from_utf8(f);
+        if (tag == NULL) {
+            LOG_WARN("%s: invalid UTF-8 in OpenType feature tag", f);
+            continue;
+        }
         CFNumberRef num = CFNumberCreate(NULL, kCFNumberIntType, &value);
 
         const void *keys[] = {kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue};
@@ -468,8 +472,10 @@ create_font(CFStringRef name, const char *style, double pixel_size,
 
     if (style != NULL) {
         CFStringRef s = cfstring_from_utf8(style);
-        CFDictionarySetValue(attrs, kCTFontStyleNameAttribute, s);
-        CFRelease(s);
+        if (s != NULL) {
+            CFDictionarySetValue(attrs, kCTFontStyleNameAttribute, s);
+            CFRelease(s);
+        }
     }
 
     CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes(attrs);
@@ -719,19 +725,24 @@ fcft_from_name2(size_t count, const char *names[static count],
 
         bool found = false;
         struct face *face = &font->faces[font->face_count];
-        face->font = create_font(
-            family, style, pixel_size, weight, slant, features,
-            &face->synth_bold, &found);
+        if (family != NULL) {
+            face->font = create_font(
+                family, style, pixel_size, weight, slant, features,
+                &face->synth_bold, &found);
+        }
 
         if (!found) {
             LOG_WARN("%s: font not found%s", names[i],
                      i == 0 ? ", using the system's monospace font" : "");
 
-            CFRelease(face->font);
-            face->font = NULL;
+            if (face->font != NULL) {
+                CFRelease(face->font);
+                face->font = NULL;
+            }
 
             if (i == 0) {
-                CFRelease(family);
+                if (family != NULL)
+                    CFRelease(family);
                 family = family_for_name("monospace");
                 face->font = create_font(
                     family, NULL, pixel_size, weight, slant, features,
@@ -763,7 +774,8 @@ fcft_from_name2(size_t count, const char *names[static count],
 
         if (features != NULL)
             CFRelease(features);
-        CFRelease(family);
+        if (family != NULL)
+            CFRelease(family);
         font_pattern_free(&pat);
     }
 

@@ -584,9 +584,11 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
     const BOOL had_marked_text = _markedText.length > 0;
     [_markedText deleteCharactersInRange:NSMakeRange(0, _markedText.length)];
 
-    if (_inKeyDown && !had_marked_text) {
-        /* A plain key; encoded by -keyDown: */
-        _keyDownText = text;
+    if (_inKeyDown && !had_marked_text && !_keyDownComposed) {
+        /* A plain key; encoded by -keyDown: (multiple inserts are concatenated) */
+        _keyDownText = _keyDownText != nil
+            ? [_keyDownText stringByAppendingString:text]
+            : text;
         return;
     }
 
@@ -616,10 +618,18 @@ wayl_input_sent(struct terminal *term, const void *data, size_t len)
 
     [_markedText setAttributedString:astr];
 
-    if (_inKeyDown)
-        _keyDownComposed = YES;
-
     struct seat *seat = app_seat();
+    if (_inKeyDown) {
+        if (_keyDownText != nil && seat != NULL) {
+            ime_preedit(seat, NULL, 0, 0);
+            if (_keyDownText.length > 0)
+                ime_commit(seat, _keyDownText.UTF8String);
+            ime_done(seat);
+            _keyDownText = nil;
+        }
+        _keyDownComposed = YES;
+    }
+
     if (seat == NULL)
         return;
 

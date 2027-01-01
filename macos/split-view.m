@@ -1540,11 +1540,20 @@ drop_side(NSPoint p, struct split_rect r)
         [splits updateMinimumSize];
         [splits relayoutAnimated];
 
-        FootView *view = weak_next;
-        if (view != nil && view.win != NULL && splits.focused == NULL &&
-            view.win->splits == (__bridge void *)splits)
-        {
-            [splits focusPane:view.win];
+        if (splits.focused == NULL) {
+            FootView *view = weak_next;
+            if (view != nil && view.win != NULL &&
+                view.win->splits == (__bridge void *)splits)
+            {
+                [splits focusPane:view.win];
+            } else {
+                for (FootView *pane in splits.panes) {
+                    if (pane.win != NULL && pane.win->splits == (__bridge void *)splits) {
+                        [splits focusPane:pane.win];
+                        break;
+                    }
+                }
+            }
         }
         app_run_hooks();
     });

@@ -28,6 +28,7 @@
 #include "input.h"
 #include "key-binding.h"
 #include "render.h"
+#include "rlimits.h"
 #include "session.h"
 #include "terminal.h"
 #include "util.h"
@@ -731,6 +732,8 @@ wayl_prepare_environment(void)
             execv(path, *_NSGetArgv());
             LOG_ERRNO("%s: failed to execute", path);
         }
+
+        rlimits_raise_open_files();
 
         /* Started from Finder/Dock: no locale in the environment */
         if (getenv("LANG") == NULL && getenv("LC_ALL") == NULL &&
