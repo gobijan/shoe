@@ -78,7 +78,7 @@ jobs:
           fi
 
       - name: Report problems
-        if: steps.merge.outputs.count != '0' && (steps.merge.outputs.clean == 'no' || steps.build.outcome == 'failure')
+        if: (success() || failure()) && steps.merge.outputs.count != '0' && (steps.merge.outputs.clean == 'no' || steps.build.outcome == 'failure')
         run: |
           title="Upstream sync needs attention (${{ steps.merge.outputs.version }})"
           body=$(printf 'Merging %s upstream commit(s), up to %s, needs manual work.\n\nConflicting files:\n%s\n\nBuild/tests: %s\n\nResolve locally with `macos/sync-upstream.sh` (see `macos/UPSTREAM.md`).' \
