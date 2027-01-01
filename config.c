@@ -2075,11 +2075,7 @@ value_to_key_combos(struct context *ctx, int action,
         new_combo->action = action;
         new_combo->aux = *aux;
         new_combo->aux.master_copy = idx == 0;
-#if 0
-        new_combo->aux.type = BINDING_AUX_PIPE;
-        new_combo->aux.master_copy = idx == 0;
-        new_combo->aux.pipe = *argv;
-#endif
+        aux->master_copy = false;  /* Transfered to new_combo */
         memset(&new_combo->modifiers, 0, sizeof(new_combo->modifiers));
         new_combo->path = ctx->path;
         new_combo->lineno = ctx->lineno;
@@ -2871,7 +2867,7 @@ parse_section_text_bindings(struct context *ctx)
     if (!value_to_key_combos(ctx, BIND_ACTION_TEXT_BINDING, &aux,
                              &conf->bindings.key, KEY_BINDING))
     {
-        /* Do *not* free(data) - it is handled by value_to_key_combos() */
+        free_binding_aux(&aux);
         return false;
     }
 

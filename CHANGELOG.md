@@ -103,6 +103,8 @@
   truncated instead.
 * Shaped graphemes resulting in multiple glyphs not rendered correctly
   ([#2536][2536]).
+* Crash when failing to load the configuration due to an invalid key
+  combo.
 
 [2472]: https://codeberg.org/dnkl/foot/issues/2472
 [2536]: https://codeberg.org/dnkl/foot/issues/2536
