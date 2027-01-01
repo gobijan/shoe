@@ -646,7 +646,8 @@ output(struct session *s, const uint8_t *data, size_t len)
     if (att != NULL)
         bytes_append(&att->output, data, len);
 
-    if (s->term != NULL)
+    /* (Closed: its terminal has no window any more, and nobody sees it) */
+    if (s->term != NULL && !s->killed)
         feed_output(s, data, len);
 }
 
@@ -4523,6 +4524,7 @@ state_parse(const uint8_t *data, size_t len, uint64_t *id, struct session_size *
     if (!r.ok || *id == 0) {
         free(*cwd);
         free(*title);
+        *cwd = *title = NULL;
         return false;
     }
 
@@ -4531,6 +4533,7 @@ state_parse(const uint8_t *data, size_t len, uint64_t *id, struct session_size *
         if (!r.ok) {
             free(*cwd);
             free(*title);
+            *cwd = *title = NULL;
             return false;
         }
 

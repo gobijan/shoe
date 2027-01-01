@@ -1539,6 +1539,61 @@ def test_restart(footd, tmp):
             proc.wait()
 
 
+def test_survives(footd, tmp):
+    """What a program prints while its window is closed, and a title of any length, don't end footd (and with it all sessions)"""
+    path = os.path.join(tmp, 'sv.sock')
+    env = dict(os.environ, HOME=tmp)
+
+    def start():
+        proc = subprocess.Popen(
+            [footd, f'--socket={path}', '--log-to-stderr', '--log-level=error'], env=env)
+        deadline = time.time() + TIMEOUT
+        while True:
+            try:
+                client = Client(path)
+                client.hello()
+                return proc, client
+            except (OSError, Failure):
+                if time.time() > deadline or proc.poll() is not None:
+                    proc.kill()
+                    proc.wait()
+                    raise Failure('survives: footd did not start')
+                time.sleep(.05)
+
+    proc, c = start()
+    try:
+        # Closed, while its program goes on printing (it asks for the window's size)
+        script = ('trap "" HUP; echo ready; i=0; while [ $i -lt 300 ]; do '
+                  'printf "\\033[15t\\033[19t"; i=$((i + 1)); sleep .01; done')
+        win, pid = create(c, 1, 11, ['/bin/sh', '-c', script])
+        win.read_until(b'ready')
+        win.close()
+        c.send(KILL, u64(1) + u64(11))
+        time.sleep(1)
+        if proc.poll() is not None:
+            raise Failure(f'survives: closing a window ended footd: {proc.returncode}')
+        os.kill(pid, signal.SIGKILL)
+
+        # A title that's longer than what's read of a kept session's file
+        script = ("printf '\\033]2;'; head -c 70000 /dev/zero | tr '\\0' 'A'; "
+                  "printf '\\007ready'; exec sleep 60")
+        win, _ = create(c, 2, 22, ['/bin/sh', '-c', script])
+        win.read_until(b'ready')
+        proc.send_signal(signal.SIGTERM)
+        if proc.wait(timeout=TIMEOUT) != 0:
+            raise Failure(f'survives: footd, told to quit: exit code {proc.returncode}')
+        c.close()
+        win.close()
+
+        proc, c = start()
+        list_sessions(c)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+        shutil.rmtree(path + '.state', ignore_errors=True)
+
+
 def test_program_resume(footd, tmp):
     """OSC 7577: a program reports its resume command, survives a shoed restart, and resumes inside the shell"""
     shells = []
@@ -2418,6 +2473,7 @@ def main():
         test_remote(footd, tmp)
         test_kept(footd, tmp)
         test_restart(footd, tmp)
+        test_survives(footd, tmp)
         test_program_resume(footd, tmp)
         test_upload(footd, tmp)
         test_ports(footd, tmp)
