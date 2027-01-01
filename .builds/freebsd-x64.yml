@@ -17,7 +17,6 @@ packages:
   - check
   - hack-font
   - noto-emoji
-  - resvg
 
 sources:
   - https://codeberg.org/dnkl/foot.git
@@ -35,7 +34,7 @@ tasks:
       cd ../..
   - debug: |
       mkdir -p bld/debug
-      meson setup --buildtype=debug -Dterminfo=disabled -Dgrapheme-clustering=enabled -Dfcft:svg-backend=nanosvg -Dfcft:grapheme-shaping=enabled -Dfcft:run-shaping=enabled -Dfcft:test-text-shaping=true foot bld/debug
+      meson setup --buildtype=debug -Dterminfo=disabled -Dgrapheme-clustering=enabled -Dfcft:svg-backend=none -Dfcft:grapheme-shaping=enabled -Dfcft:run-shaping=enabled -Dfcft:test-text-shaping=true foot bld/debug
       ninja -C bld/debug -k0
       meson test -C bld/debug --print-errorlogs
       bld/debug/foot --version
@@ -43,7 +42,7 @@ tasks:
 
   - release: |
       mkdir -p bld/release
-      meson setup --buildtype=minsize -Db_pgo=generate -Dterminfo=disabled -Dgrapheme-clustering=enabled -Dfcft:svg-backend=nanosvg -Dfcft:grapheme-shaping=enabled -Dfcft:run-shaping=enabled  -Dfcft:test-text-shaping=true foot bld/release
+      meson setup --buildtype=minsize -Db_pgo=generate -Dterminfo=disabled -Dgrapheme-clustering=enabled -Dfcft:svg-backend=none -Dfcft:grapheme-shaping=enabled -Dfcft:run-shaping=enabled  -Dfcft:test-text-shaping=true foot bld/release
       ninja -C bld/release -k0
       meson test -C bld/release --print-errorlogs
       bld/release/foot --version
