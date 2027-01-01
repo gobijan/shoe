@@ -932,39 +932,67 @@ switcher_inspect(NSString *query)
         BOOL selectable = YES;
         if ([table.delegate respondsToSelector:@selector(tableView:shouldSelectRow:)])
             selectable = [table.delegate tableView:table shouldSelectRow:r];
+        NSTableRowView *rv = [table rowViewAtRow:r makeIfNecessary:YES];
         if (!selectable) {
-            [rows addObject:@{@"separator": @YES}];
+            NSMutableDictionary *sep = [@{@"separator": @YES} mutableCopy];
+            if (rv != nil && [rv respondsToSelector:NSSelectorFromString(@"headerKind")]) {
+                NSNumber *hk = [rv valueForKey:@"headerKind"];
+                if (hk != nil && hk.integerValue > 0) {
+                    sep[@"headerKind"] = hk;
+                    NSString *ht = [rv valueForKey:@"headerTitle"];
+                    NSString *hm = [rv valueForKey:@"headerMeta"];
+                    NSString *hb = [rv valueForKey:@"headerBadge"];
+                    if (ht != nil) sep[@"headerTitle"] = ht;
+                    if (hm != nil) sep[@"headerMeta"] = hm;
+                    if (hb != nil) sep[@"headerBadge"] = hb;
+                }
+            }
+            [rows addObject:sep];
             continue;
         }
 
-        NSTableRowView *rv = [table rowViewAtRow:r makeIfNecessary:YES];
         NSNumber *split_pos = @0;
         if (rv != nil && [rv respondsToSelector:NSSelectorFromString(@"splitPos")])
             split_pos = [rv valueForKey:@"splitPos"] ?: @0;
 
         NSNumber *icon_kind = @0;
+        NSNumber *icon_min_x = nil;
+        NSView *iv = nil;
         if (icon_col >= 0) {
             NSView *ic = [table viewAtColumn:icon_col row:r makeIfNecessary:YES];
-            NSView *iv = ic != nil ? [ic valueForKey:@"iconView"] : nil;
-            if (iv != nil && [iv respondsToSelector:NSSelectorFromString(@"iconKind")])
-                icon_kind = [iv valueForKey:@"iconKind"] ?: @0;
+            if (ic != nil && [ic respondsToSelector:NSSelectorFromString(@"iconView")])
+                iv = [ic valueForKey:@"iconView"];
         }
 
         NSString *title = @"";
         NSString *subtitle = @"";
         if (main_col >= 0) {
             NSTableCellView *mc = [table viewAtColumn:main_col row:r makeIfNecessary:YES];
-            if (mc != nil && mc.textField != nil)
-                title = mc.textField.stringValue ?: @"";
-            if (mc != nil && [mc respondsToSelector:NSSelectorFromString(@"secondary")]) {
-                NSTextField *sec = [mc valueForKey:@"secondary"];
-                if (sec != nil && !sec.hidden)
-                    subtitle = sec.stringValue ?: @"";
+            if (mc != nil) {
+                [mc layoutSubtreeIfNeeded];
+                if (iv == nil && [mc respondsToSelector:NSSelectorFromString(@"iconView")])
+                    iv = [mc valueForKey:@"iconView"];
+                if (mc.textField != nil)
+                    title = mc.textField.stringValue ?: @"";
+                if ([mc respondsToSelector:NSSelectorFromString(@"secondary")]) {
+                    NSTextField *sec = [mc valueForKey:@"secondary"];
+                    if (sec != nil && !sec.hidden)
+                        subtitle = sec.stringValue ?: @"";
+                }
+            }
+        }
+        if (iv != nil) {
+            if ([iv respondsToSelector:NSSelectorFromString(@"iconKind")])
+                icon_kind = [iv valueForKey:@"iconKind"] ?: @0;
+            if (rv != nil) {
+                const NSRect ir = [iv convertRect:iv.bounds toView:rv];
+                icon_min_x = @(NSMinX(ir));
             }
         }
 
         NSString *key = @"";
         NSString *scope = @"";
+        NSString *tag = @"";
         NSString *status = @"";
         NSNumber *pill_min_x = nil;
         NSNumber *pill_max_x = nil;
@@ -976,6 +1004,9 @@ switcher_inspect(NSString *query)
                 NSTextField *key_lbl = [meta valueForKey:@"keyLabel"];
                 if (key_lbl != nil && !key_lbl.hidden)
                     key = key_lbl.stringValue ?: @"";
+                NSTextField *tag_lbl = [meta valueForKey:@"tagLabel"];
+                if (tag_lbl != nil && !tag_lbl.hidden)
+                    tag = tag_lbl.stringValue ?: @"";
                 NSImageView *icon = [meta valueForKey:@"scopeIcon"];
                 if (icon != nil && !icon.hidden) {
                     scope = icon.toolTip ?: @"icon";
@@ -1002,10 +1033,13 @@ switcher_inspect(NSString *query)
             @"subtitle": subtitle,
             @"key": key,
             @"scope": scope,
+            @"tag": tag,
             @"status": status,
             @"splitPos": split_pos,
             @"iconKind": icon_kind,
         } mutableCopy];
+        if (icon_min_x != nil)
+            row_info[@"iconMinX"] = icon_min_x;
         if (pill_min_x != nil)
             row_info[@"pillMinX"] = pill_min_x;
         if (pill_max_x != nil)
@@ -1712,6 +1746,30 @@ poll_action(void)
 
     if ([action hasPrefix:@"paletteType "]) {
         palette([action substringFromIndex:12], NO);
+        return;
+    }
+
+    if ([action isEqualToString:@"tabIcons"]) {
+        NSMutableArray *list = [NSMutableArray array];
+        for (NSWindow *w in NSApp.windows) {
+            if (![NSStringFromClass([w class]) isEqualToString:@"FootWindow"])
+                continue;
+            NSNumber *kind = [w respondsToSelector:NSSelectorFromString(@"programIcon")]
+                ? ([w valueForKey:@"programIcon"] ?: @0) : @0;
+            NSAttributedString *attr = w.tab.attributedTitle;
+            BOOL hasAtt = NO;
+            if (attr != nil && attr.length > 0) {
+                id att = [attr attribute:NSAttachmentAttributeName atIndex:0 effectiveRange:NULL];
+                hasAtt = [att isKindOfClass:[NSTextAttachment class]] &&
+                    ((NSTextAttachment *)att).image != nil;
+            }
+            [list addObject:@{
+                @"title": w.title ?: @"",
+                @"iconKind": kind,
+                @"hasAttachment": @(hasAtt),
+            }];
+        }
+        write_json(@"tab_icons", list);
         return;
     }
 

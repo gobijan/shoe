@@ -483,11 +483,252 @@ edit_key(NSEvent *event)
     }
 }
 
+static void
+draw_tree_branch(CGContextRef ctx, CGFloat x, CGFloat armEnd, CGFloat midY,
+                 CGFloat height, BOOL continuesDown)
+{
+    const CGFloat r = 4.5;
+    CGContextMoveToPoint(ctx, x, 0.0);
+    if (continuesDown) {
+        CGContextAddLineToPoint(ctx, x, height);
+        CGContextMoveToPoint(ctx, x, MAX(0.0, midY - r));
+    } else {
+        CGContextAddLineToPoint(ctx, x, MAX(0.0, midY - r));
+    }
+    CGContextAddQuadCurveToPoint(ctx, x, midY, MIN(armEnd, x + r), midY);
+    CGContextAddLineToPoint(ctx, armEnd, midY);
+}
+
+static NSImage *
+header_sf_symbol(NSString *name, CGFloat ptSize, NSFontWeight weight, NSColor *tint)
+{
+    if (name.length == 0)
+        return nil;
+    NSImage *base = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    if (base == nil)
+        return nil;
+    NSImageSymbolConfiguration *sizeCfg = [NSImageSymbolConfiguration
+        configurationWithPointSize:ptSize weight:weight];
+    NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+        configurationWithPaletteColors:@[tint]];
+    NSImageSymbolConfiguration *cfg = [sizeCfg configurationByApplyingConfiguration:colorCfg];
+    NSImage *configured = [base imageWithSymbolConfiguration:cfg];
+    return configured != nil ? configured : base;
+}
+
+- (void)drawTreeGuidesInRect:(NSRect)bounds dark:(BOOL)dark
+{
+    if (self.treeGuides == FootPickerTreeNone)
+        return;
+
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    if (ctx == NULL)
+        return;
+
+    const CGFloat native = self.window.backingScaleFactor > 0
+        ? self.window.backingScaleFactor : 2.0;
+    const CGFloat scale = app_backing_scale(native);
+    const CGFloat h = NSHeight(bounds);
+    const CGFloat wx = floor(22.0 * scale) / scale;
+    const CGFloat tx = floor(42.0 * scale) / scale;
+    const CGFloat midY = floor(NSMidY(bounds) * scale) / scale;
+
+    CGContextSaveGState(ctx);
+    CGContextSetLineWidth(ctx, 1.0);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+    if (dark)
+        CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.16);
+    else
+        CGContextSetRGBStrokeColor(ctx, 0.0, 0.0, 0.0, 0.14);
+
+    if (self.treeGuides & FootPickerTreeWindowTrunk) {
+        CGContextMoveToPoint(ctx, wx, 0.0);
+        CGContextAddLineToPoint(ctx, wx, h);
+    }
+    if (self.treeGuides & FootPickerTreeWindowBranch) {
+        draw_tree_branch(ctx, wx, 33.0, midY, h, YES);
+    } else if (self.treeGuides & FootPickerTreeWindowLast) {
+        draw_tree_branch(ctx, wx, 33.0, midY, h, NO);
+    }
+    if (self.treeGuides & FootPickerTreeTabBranch) {
+        draw_tree_branch(ctx, tx, 53.0, midY, h, YES);
+    } else if (self.treeGuides & FootPickerTreeTabLast) {
+        draw_tree_branch(ctx, tx, 53.0, midY, h, NO);
+    }
+    if (self.treeGuides & FootPickerTreeStemDown) {
+        if (self.headerKind == FootPickerHeaderWindow) {
+            const CGFloat topPad = self.headerTopDivider ? 8.0 : 0.0;
+            const CGFloat cy = topPad + (h - topPad) * 0.5;
+            const CGFloat startY = ceil((cy + 7.5) * scale) / scale;
+            if (startY < h) {
+                CGContextMoveToPoint(ctx, wx, startY);
+                CGContextAddLineToPoint(ctx, wx, h);
+            }
+        } else if (self.headerKind == FootPickerHeaderTab) {
+            const CGFloat startY = ceil((midY + 6.5) * scale) / scale;
+            if (startY < h) {
+                CGContextMoveToPoint(ctx, tx, startY);
+                CGContextAddLineToPoint(ctx, tx, h);
+            }
+        }
+    }
+
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+- (void)drawHeaderInRect:(NSRect)bounds dark:(BOOL)dark
+{
+    const CGFloat native = self.window.backingScaleFactor > 0
+        ? self.window.backingScaleFactor : 2.0;
+    const CGFloat scale = app_backing_scale(native);
+    const CGFloat px = 1.0 / scale;
+    const CGFloat w = NSWidth(bounds);
+    const CGFloat h = NSHeight(bounds);
+
+    if (self.headerKind == FootPickerHeaderWindow) {
+        const CGFloat topPad = self.headerTopDivider ? 8.0 : 0.0;
+        if (self.headerTopDivider) {
+            const CGFloat y = floor(3.5 * scale) / scale;
+            const CGFloat inset = 14.0;
+            if (w > 2.0 * inset) {
+                [[NSColor.labelColor colorWithAlphaComponent:0.11] setFill];
+                NSRectFillUsingOperation(NSMakeRect(inset, y, w - 2.0 * inset, px),
+                                         NSCompositingOperationSourceOver);
+            }
+        }
+
+        const CGFloat cy = topPad + (h - topPad) * 0.5;
+        NSColor *iconTint = self.headerEmphasized
+            ? NSColor.controlAccentColor
+            : [NSColor.secondaryLabelColor colorWithAlphaComponent:0.80];
+        NSImage *sym = header_sf_symbol(self.headerSymbol, 11.5, NSFontWeightMedium, iconTint);
+        if (sym != nil) {
+            const NSSize sz = sym.size;
+            const CGFloat maxDim = 13.0;
+            const CGFloat s = (sz.width > maxDim || sz.height > maxDim)
+                ? MIN(maxDim / sz.width, maxDim / sz.height) : 1.0;
+            const CGFloat dw = sz.width * s;
+            const CGFloat dh = sz.height * s;
+            [sym drawInRect:NSMakeRect(22.0 - dw * 0.5, cy - dh * 0.5, dw, dh)
+                   fromRect:NSZeroRect
+                  operation:NSCompositingOperationSourceOver
+                   fraction:1.0
+             respectFlipped:YES
+                      hints:nil];
+        }
+
+        NSFont *titleFont = [NSFont systemFontOfSize:11.5 weight:NSFontWeightSemibold];
+        NSColor *titleColor = self.headerEmphasized
+            ? [NSColor.labelColor colorWithAlphaComponent:0.90]
+            : NSColor.secondaryLabelColor;
+        NSDictionary *titleAttrs = @{
+            NSFontAttributeName: titleFont,
+            NSForegroundColorAttributeName: titleColor,
+        };
+        NSString *title = self.headerTitle != nil ? self.headerTitle : @"";
+        const NSSize titleSz = [title sizeWithAttributes:titleAttrs];
+        const CGFloat titleX = 34.0;
+        const CGFloat titleY = floor((cy - titleSz.height * 0.5) * scale) / scale;
+        [title drawAtPoint:NSMakePoint(titleX, titleY) withAttributes:titleAttrs];
+
+        if (self.headerBadge.length > 0) {
+            NSColor *lifted = dark
+                ? [NSColor.controlAccentColor blendedColorWithFraction:0.35 ofColor:NSColor.whiteColor]
+                : nil;
+            NSColor *badgeText = lifted != nil ? lifted : NSColor.controlAccentColor;
+            NSFont *badgeFont = [NSFont systemFontOfSize:9.5 weight:NSFontWeightSemibold];
+            NSDictionary *badgeAttrs = @{
+                NSFontAttributeName: badgeFont,
+                NSForegroundColorAttributeName: badgeText,
+            };
+            const NSSize bsz = [self.headerBadge sizeWithAttributes:badgeAttrs];
+            const CGFloat pillW = ceil(bsz.width + 11.0);
+            const CGFloat pillH = 15.0;
+            const NSRect pillR = NSMakeRect(ceil(titleX + titleSz.width + 7.0),
+                                            floor((cy - pillH * 0.5) * scale) / scale,
+                                            pillW, pillH);
+            NSBezierPath *bp = [NSBezierPath bezierPathWithRoundedRect:pillR
+                                                               xRadius:pillH * 0.5
+                                                               yRadius:pillH * 0.5];
+            [[NSColor.controlAccentColor colorWithAlphaComponent:dark ? 0.22 : 0.13] setFill];
+            [bp fill];
+            [self.headerBadge drawAtPoint:NSMakePoint(NSMinX(pillR) + 5.5,
+                                                      floor((cy - bsz.height * 0.5) * scale) / scale)
+                           withAttributes:badgeAttrs];
+        }
+
+        if (self.headerMeta.length > 0) {
+            NSFont *metaFont = [NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular];
+            NSDictionary *metaAttrs = @{
+                NSFontAttributeName: metaFont,
+                NSForegroundColorAttributeName: [NSColor.secondaryLabelColor colorWithAlphaComponent:dark ? 0.78 : 0.80],
+            };
+            const NSSize msz = [self.headerMeta sizeWithAttributes:metaAttrs];
+            const CGFloat mx = w - 16.0 - msz.width;
+            const CGFloat my = floor((cy - msz.height * 0.5) * scale) / scale;
+            if (mx > titleX + titleSz.width + 12.0)
+                [self.headerMeta drawAtPoint:NSMakePoint(mx, my) withAttributes:metaAttrs];
+        }
+    } else if (self.headerKind == FootPickerHeaderTab) {
+        const CGFloat cy = h * 0.5;
+        NSColor *iconTint = [NSColor.labelColor colorWithAlphaComponent:dark ? 0.55 : 0.50];
+        NSImage *sym = header_sf_symbol(self.headerSymbol, 10.0, NSFontWeightMedium, iconTint);
+        if (sym != nil) {
+            const NSSize sz = sym.size;
+            const CGFloat maxDim = 12.0;
+            const CGFloat s = (sz.width > maxDim || sz.height > maxDim)
+                ? MIN(maxDim / sz.width, maxDim / sz.height) : 1.0;
+            const CGFloat dw = sz.width * s;
+            const CGFloat dh = sz.height * s;
+            [sym drawInRect:NSMakeRect(42.0 - dw * 0.5, cy - dh * 0.5, dw, dh)
+                   fromRect:NSZeroRect
+                  operation:NSCompositingOperationSourceOver
+                   fraction:1.0
+             respectFlipped:YES
+                      hints:nil];
+        }
+
+        NSFont *titleFont = [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium];
+        NSDictionary *titleAttrs = @{
+            NSFontAttributeName: titleFont,
+            NSForegroundColorAttributeName: [NSColor.labelColor colorWithAlphaComponent:dark ? 0.70 : 0.66],
+        };
+        NSString *title = self.headerTitle != nil ? self.headerTitle : @"";
+        const NSSize titleSz = [title sizeWithAttributes:titleAttrs];
+        const CGFloat titleX = 53.0;
+        const CGFloat titleY = floor((cy - titleSz.height * 0.5) * scale) / scale;
+        [title drawAtPoint:NSMakePoint(titleX, titleY) withAttributes:titleAttrs];
+
+        if (self.headerMeta.length > 0) {
+            NSString *suffix = [@" · " stringByAppendingString:self.headerMeta];
+            NSFont *metaFont = [NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular];
+            NSDictionary *metaAttrs = @{
+                NSFontAttributeName: metaFont,
+                NSForegroundColorAttributeName: [NSColor.secondaryLabelColor colorWithAlphaComponent:dark ? 0.75 : 0.78],
+            };
+            const NSSize msz = [suffix sizeWithAttributes:metaAttrs];
+            const CGFloat my = floor((cy - msz.height * 0.5) * scale) / scale;
+            [suffix drawAtPoint:NSMakePoint(titleX + titleSz.width, my) withAttributes:metaAttrs];
+        }
+    }
+}
+
 - (void)drawRect:(NSRect)dirtyRect
 {
     [super drawRect:dirtyRect];
 
+    NSAppearanceName match = [self.effectiveAppearance
+        bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+    const BOOL dark = [match isEqualToString:NSAppearanceNameDarkAqua];
+
     if (self.separator) {
+        if (self.headerKind != FootPickerHeaderNone) {
+            [self drawTreeGuidesInRect:self.bounds dark:dark];
+            [self drawHeaderInRect:self.bounds dark:dark];
+            return;
+        }
         const CGFloat native = self.window.backingScaleFactor > 0
             ? self.window.backingScaleFactor : 2.0;
         const CGFloat scale = app_backing_scale(native);
@@ -503,7 +744,10 @@ edit_key(NSEvent *event)
         return;
     }
 
-    /* Subtle Apple Control Center-style inset hairline between rows */
+    if (self.treeGuides != FootPickerTreeNone)
+        [self drawTreeGuidesInRect:self.bounds dark:dark];
+
+    /* Subtle Apple Control Center-style inset hairline between flat rows */
     if (self.showDivider && !self.selected && !self.nextRowSelected && !self.hovered) {
         const CGFloat native = self.window.backingScaleFactor > 0
             ? self.window.backingScaleFactor : 2.0;
@@ -519,7 +763,7 @@ edit_key(NSEvent *event)
         }
     }
 
-    if (self.splitPos == FootPickerSplitNone)
+    if (self.treeGuides != FootPickerTreeNone || self.splitPos == FootPickerSplitNone)
         return;
 
     const CGFloat w = 2.0;
@@ -833,6 +1077,14 @@ static __weak FootPicker *active_picker;
     return NO;
 }
 
+- (CGFloat)heightForRow:(NSInteger)row
+{
+    id<FootPickerDelegate> d = self.delegate;
+    if ([d respondsToSelector:@selector(picker:heightForRow:)])
+        return [d picker:self heightForRow:row];
+    return [self isSeparatorRow:row] ? SEPARATOR_HEIGHT : self.defaultRowHeight;
+}
+
 - (void)layoutPanel
 {
     const NSInteger total = [self.delegate numberOfRowsInPicker:self];
@@ -843,7 +1095,7 @@ static __weak FootPicker *active_picker;
 
     for (NSInteger r = 0; r < total; r++) {
         const BOOL sep = [self isSeparatorRow:r];
-        const CGFloat rh = sep ? SEPARATOR_HEIGHT : self.defaultRowHeight;
+        const CGFloat rh = [self heightForRow:r];
         total_height += rh;
         if (!capped && !sep) {
             entry_rows++;
@@ -1019,8 +1271,14 @@ static __weak FootPicker *active_picker;
                 byExtendingSelection:NO];
     }
     [self layoutPanel];
-    if (sel >= 0 && self.scrollable)
+    if (sel >= 0 && self.scrollable) {
+        NSInteger visRow = sel;
+        while (visRow > 0 && [self isSeparatorRow:visRow - 1])
+            visRow--;
+        if (visRow < sel)
+            [self.table scrollRowToVisible:visRow];
         [self.table scrollRowToVisible:sel];
+    }
     [self notifySelection:sel];
 }
 
@@ -1132,8 +1390,14 @@ static __weak FootPicker *active_picker;
     [self.pickerTable clearHover];
     [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row]
             byExtendingSelection:NO];
-    if (self.scrollable)
+    if (self.scrollable) {
+        NSInteger visRow = row;
+        while (visRow > 0 && [self isSeparatorRow:visRow - 1])
+            visRow--;
+        if (visRow < row)
+            [self.table scrollRowToVisible:visRow];
         [self.table scrollRowToVisible:row];
+    }
     [self announceWithCount:NO priority:NSAccessibilityPriorityHigh];
     [self notifySelection:row];
 }
@@ -1260,7 +1524,7 @@ static __weak FootPicker *active_picker;
 
 - (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row
 {
-    return [self isSeparatorRow:row] ? SEPARATOR_HEIGHT : self.defaultRowHeight;
+    return [self heightForRow:row];
 }
 
 - (BOOL)tableView:(NSTableView *)table shouldSelectRow:(NSInteger)row
@@ -1277,6 +1541,16 @@ static __weak FootPicker *active_picker;
         view.identifier = @"row";
     }
 
+    view.headerKind = FootPickerHeaderNone;
+    view.headerTitle = nil;
+    view.headerMeta = nil;
+    view.headerBadge = nil;
+    view.headerSymbol = nil;
+    view.headerTopDivider = NO;
+    view.headerEmphasized = NO;
+    view.treeGuides = FootPickerTreeNone;
+
+    id<FootPickerDelegate> d = self.delegate;
     if ([self isSeparatorRow:row]) {
         view.separator = YES;
         view.showDivider = NO;
@@ -1290,13 +1564,16 @@ static __weak FootPicker *active_picker;
         view.separator = NO;
         view.showDivider = self.showsRowDividers && (row + 1 < total) && ![self isSeparatorRow:row + 1];
         view.hovered = (row == self.pickerTable.hoveredRow);
-        id<FootPickerDelegate> d = self.delegate;
         view.splitPos = [d respondsToSelector:@selector(picker:splitPositionForRow:)]
             ? [d picker:self splitPositionForRow:row] : FootPickerSplitNone;
         view.selectionHighlightStyle = NSTableViewSelectionHighlightStyleRegular;
         view.accessibilityElement = YES;
         view.accessibilityHidden = NO;
     }
+
+    if ([d respondsToSelector:@selector(picker:configureRowView:forRow:)])
+        [d picker:self configureRowView:view forRow:row];
+
     [view setNeedsDisplay:YES];
     return view;
 }

@@ -23,6 +23,22 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
     FootPickerSplitBottom,
 };
 
+typedef NS_ENUM(NSInteger, FootPickerHeaderKind) {
+    FootPickerHeaderNone = 0,
+    FootPickerHeaderWindow,
+    FootPickerHeaderTab,
+};
+
+typedef NS_OPTIONS(NSUInteger, FootPickerTreeGuides) {
+    FootPickerTreeNone         = 0,
+    FootPickerTreeWindowTrunk  = 1 << 0,
+    FootPickerTreeWindowBranch = 1 << 1,
+    FootPickerTreeWindowLast   = 1 << 2,
+    FootPickerTreeTabBranch    = 1 << 3,
+    FootPickerTreeTabLast      = 1 << 4,
+    FootPickerTreeStemDown     = 1 << 5,
+};
+
 #define FOOT_POPOVER_SHADOW_PAD 28.0
 #define FOOT_POPOVER_RADIUS 22.0
 
@@ -40,6 +56,14 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
 @property (nonatomic) FootPickerSplitPos splitPos;
 @property (nonatomic) BOOL separator;
 @property (nonatomic) BOOL showDivider;
+@property (nonatomic) FootPickerHeaderKind headerKind;
+@property (nonatomic, copy) NSString *headerTitle;
+@property (nonatomic, copy) NSString *headerMeta;
+@property (nonatomic, copy) NSString *headerBadge;
+@property (nonatomic, copy) NSString *headerSymbol;
+@property (nonatomic) BOOL headerTopDivider;
+@property (nonatomic) BOOL headerEmphasized;
+@property (nonatomic) FootPickerTreeGuides treeGuides;
 @end
 
 @class FootPicker;
@@ -57,6 +81,8 @@ typedef NS_ENUM(NSInteger, FootPickerSplitPos) {
 
 @optional
 - (BOOL)picker:(FootPicker *)picker isSeparatorRow:(NSInteger)row;
+- (CGFloat)picker:(FootPicker *)picker heightForRow:(NSInteger)row;
+- (void)picker:(FootPicker *)picker configureRowView:(FootPickerRowView *)rowView forRow:(NSInteger)row;
 - (FootPickerSplitPos)picker:(FootPicker *)picker splitPositionForRow:(NSInteger)row;
 - (BOOL)picker:(FootPicker *)picker handleKeyEquivalent:(NSEvent *)event;
 - (void)picker:(FootPicker *)picker selectionDidChange:(NSInteger)row;

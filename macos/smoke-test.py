@@ -1765,29 +1765,41 @@ class Tests:
 
             state = inspect()
             rows = state['rows']
-            if state['selected'] != 1 or len(rows) != 5:
-                raise Failure(f'switcher: unexpected initial state: {state!r}')
-            if ([r.get('title') for r in rows] !=
-                    ['alpha-build', 'beta-deploy', 'gamma-logs', None, 'delta-win'] or
-                    not rows[3].get('separator')):
-                raise Failure(f'switcher: unstable order or missing window separator: {rows!r}')
-            if [r.get('key') for r in rows if not r.get('separator')] != ['⌘1', '⌘2', '⌘3', '⌘4']:
-                raise Failure(f'switcher: unexpected shortcut labels: {rows!r}')
-            if [r.get('splitPos') for r in rows if not r.get('separator')] != [1, 3, 0, 0]:
-                raise Failure(f'switcher: unexpected split rail positions: {rows!r}')
-            if ([r.get('scope') for r in rows if not r.get('separator')] !=
+            entries = [r for r in rows if not r.get('separator')]
+            headers = [r for r in rows if r.get('separator')]
+            # Tree structure: Window 1 (Current) -> Tab 1 (2 splits) -> alpha-build, beta-deploy -> gamma-logs;
+            # Window 2 -> delta-win
+            if state['selected'] != 3 or len(rows) != 7 or len(entries) != 4:
+                raise Failure(f'switcher: unexpected tree state: {state!r}')
+            if [(h.get('headerKind'), h.get('headerTitle'), h.get('headerBadge')) for h in headers] != [
+                    (1, 'Window 1', 'Current'),
+                    (2, 'Tab 1', None),
+                    (1, 'Window 2', None)]:
+                raise Failure(f'switcher: unexpected tree headers: {headers!r}')
+            if [r.get('title') for r in entries] != ['alpha-build', 'beta-deploy', 'gamma-logs', 'delta-win']:
+                raise Failure(f'switcher: unstable order: {entries!r}')
+            if [r.get('key') for r in entries] != ['⌘1', '⌘2', '⌘3', '⌘4']:
+                raise Failure(f'switcher: unexpected shortcut labels: {entries!r}')
+            if [r.get('splitPos') for r in entries] != [1, 3, 0, 0]:
+                raise Failure(f'switcher: unexpected split rail positions: {entries!r}')
+            # Multi-split tab panes are indented further right than standalone tabs
+            if (entries[0].get('iconMinX', 0) <= entries[2].get('iconMinX', 0) + 10.0 or
+                    abs(entries[0].get('iconMinX', 0) - entries[1].get('iconMinX', 0)) > 0.5 or
+                    abs(entries[2].get('iconMinX', 0) - entries[3].get('iconMinX', 0)) > 0.5):
+                raise Failure(f'switcher: unexpected tree indentation: {entries!r}')
+            if ([r.get('scope') for r in entries] !=
                     ['Split in current tab', '', '', 'Other window']):
-                raise Failure(f'switcher: unexpected scope indicators: {rows!r}')
-            if rows[1].get('status') != 'working':
-                raise Failure(f'switcher: unexpected status on current row: {rows[1]!r}')
+                raise Failure(f'switcher: unexpected scope indicators: {entries!r}')
+            if entries[1].get('status') != 'working':
+                raise Failure(f'switcher: unexpected status on current row: {entries[1]!r}')
             # Status pills share a fixed trailing edge regardless of whether a scope icon is shown,
             # and any scope icon sits to the left of the status pill
-            if (rows[0].get('pillMaxX') is None or rows[1].get('pillMaxX') is None or
-                    abs(rows[0]['pillMaxX'] - rows[1]['pillMaxX']) > 0.5):
-                raise Failure(f'switcher: status pill shifted by scope icon: {rows[:2]!r}')
-            if (rows[0].get('iconMaxX') is None or rows[0].get('pillMinX') is None or
-                    rows[0]['iconMaxX'] >= rows[0]['pillMinX']):
-                raise Failure(f'switcher: scope icon should sit left of status pill: {rows[0]!r}')
+            if (entries[0].get('pillMaxX') is None or entries[1].get('pillMaxX') is None or
+                    abs(entries[0]['pillMaxX'] - entries[1]['pillMaxX']) > 0.5):
+                raise Failure(f'switcher: status pill shifted by scope icon: {entries[:2]!r}')
+            if (entries[0].get('iconMaxX') is None or entries[0].get('pillMinX') is None or
+                    entries[0]['iconMaxX'] >= entries[0]['pillMinX']):
+                raise Failure(f'switcher: scope icon should sit left of status pill: {entries[0]!r}')
             if (state.get('scrollable') or state.get('overflow', 1) > 0.5 or
                     state.get('maxClipY', 1) > 0.5):
                 raise Failure(f'switcher: short list should not scroll or shift: {state!r}')
@@ -1824,11 +1836,13 @@ class Tests:
             t.perform('switcher gamma')
             wait_focus('gamma-logs')
 
-            # Filtered view shows relative window scope icon without separators
+            # Filtered view shows flat list with relative window scope icon and Window 2 tag
             fstate = inspect('delta')
             if (fstate['selected'] != 0 or len(fstate['rows']) != 1 or
                     fstate['rows'][0].get('title') != 'delta-win' or
-                    fstate['rows'][0].get('scope') != 'Other window'):
+                    fstate['rows'][0].get('scope') != 'Other window' or
+                    fstate['rows'][0].get('tag') != 'Window 2' or
+                    fstate['rows'][0].get('iconMinX', 99) >= entries[2].get('iconMinX', 0)):
                 raise Failure(f'switcher: unexpected filtered state: {fstate!r}')
 
             # Status keyword filter ("error") jumps to unfocused gamma-logs once marked error
@@ -1848,6 +1862,19 @@ class Tests:
             run(self.foot, '@', 'set-title', f'--id={fourth_id}', '~/Work/claude-demo', env=dict(ENV, **env))
             istate = inspect()
             icons = [r.get('iconKind') for r in istate['rows'] if not r.get('separator')]
+            # Tab titles must display live program icon attachments matching the focused pane
+            ti_path = os.path.join(t.tmp, 'tab_icons')
+            if os.path.exists(ti_path):
+                os.unlink(ti_path)
+            t.perform('tabIcons')
+            wait_for(ti_path)
+            with open(ti_path) as f:
+                tab_icons = {item['title']: item for item in json.load(f)}
+            for expected_title, expected_kind in (
+                    ('agy ~/W/s/shoe', 2), ('make sanitize', 11), ('~/Work/claude-demo', 0)):
+                ti = tab_icons.get(expected_title)
+                if ti is None or ti.get('iconKind') != expected_kind or not ti.get('hasAttachment'):
+                    raise Failure(f'tabs: missing/wrong program icon for {expected_title!r}: {tab_icons!r}')
             if icons != [1, 2, 11, 0]:
                 raise Failure(f'switcher: unexpected icon kinds: {icons!r} ({istate!r})')
             run(self.foot, '@', 'set-title', f'--id={fourth_id}', 'Top 10 failing tests', env=dict(ENV, **env))
