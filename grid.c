@@ -652,6 +652,17 @@ reflow_range_start(struct row_range *range, enum row_range_type type,
     if (new_ranges == NULL)
         BUG("unhandled range type");
 
+    /* The columns of a wide character that no longer fits share a cell:
+     * it's in the last of their ranges only */
+    if (new_ranges->count > 0) {
+        struct row_range *last = &new_ranges->v[new_ranges->count - 1];
+        if (last->end >= new_col_idx) {
+            last->end = new_col_idx - 1;
+            if (last->end < last->start)
+                range_delete(new_ranges, type, new_ranges->count - 1);
+        }
+    }
+
     range_append_by_ref(new_ranges, new_col_idx, -1, type, &range->data);
 
     switch (type) {

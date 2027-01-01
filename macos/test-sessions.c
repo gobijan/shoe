@@ -1531,6 +1531,114 @@ test_resume(void)
     resume_test_set_pid_check(true);
 }
 
+static void
+feed_str(struct terminal *term, const char *s)
+{
+    feed(term, s, strlen(s));
+}
+
+/*
+ * Output that ended foot, and with it, shoed and all its sessions: it's
+ * enough to get through it, and through a few resizes (that also move
+ * the images), ideally with sanitizers (make sanitize)
+ */
+static void
+test_survives(const char *name, int cols, int rows, const char *input)
+{
+    tests++;
+
+    struct terminal *term = new_term(cols, rows);
+    feed_str(term, input);
+    headless_term_resize(term, cols * 2 / 3 + 1, rows, 8, 16);
+    headless_term_resize(term, cols * 2 / 3 + 1, rows + 3, 8, 16);
+    headless_term_resize(term, 1, 1, 8, 16);
+    headless_term_resize(term, cols, max(rows / 2, 1), 9, 18);
+    feed_str(term, "\033[?6l\033[r\033[H\033[2Jstill there");
+
+    const struct row *row = term->normal.rows[term->normal.offset & (term->normal.num_rows - 1)];
+    if (term->grid == &term->normal && cols >= 5 && row->cells[0].wc != U's') {
+        failures++;
+        fprintf(stderr, "FAIL: %s: the terminal doesn't work any more\n", name);
+    }
+    free_term(term);
+}
+
+/* How many images there are, and where the first one (the latest) is */
+static void
+test_image(const char *name, const char *input, size_t count, int row, int rows, int cols)
+{
+    tests++;
+
+    struct terminal *term = new_term(20, 6);
+    feed(term, input, strlen(input));
+
+    const struct grid *g = term->grid;
+    struct sixel six = {0};
+    if (tll_length(g->sixel_images) > 0)
+        six = tll_front(g->sixel_images);
+    const int six_row = (six.pos.row - g->offset + g->num_rows) & (g->num_rows - 1);
+
+    if (tll_length(g->sixel_images) != count ||
+        (count > 0 && (six_row != row || six.rows != rows || six.cols != cols)))
+    {
+        failures++;
+        fprintf(stderr, "FAIL: %s: %zu images, the first one in row %d, %dx%d\n", name,
+                tll_length(g->sixel_images), six_row, six.cols, six.rows);
+    }
+    free_term(term);
+}
+
+/*
+ * A rectangle that's filled (DECFRA) has the link and the underline that
+ * are set in all of its cells, and what was there before in none
+ */
+static void
+test_fill(void)
+{
+    struct terminal *term = new_term(20, 6);
+
+    feed_str(term, "\033]8;;https://example.com/\033\\\033[4:3;58:2::255:0:0m"
+                   "\033[65;1;2;3;6$x");
+    for (int r = 0; r < 6; r++) {
+        for (int c = 0; c < 20; c++) {
+            const struct row *row = grid_row(term->grid, r);
+            const struct row_range *uri = range_at(row, true, c);
+            const struct row_range *ul = range_at(row, false, c);
+            const bool inside = r < 3 && c >= 1 && c < 6;
+
+            tests++;
+            if ((uri != NULL) != inside || (ul != NULL) != inside ||
+                (inside && ul->underline.style != UNDERLINE_CURLY))
+            {
+                failures++;
+                fprintf(stderr, "FAIL: filled: row %d, column %d: link %d, underline %d\n",
+                        r, c, uri != NULL, ul != NULL);
+            }
+        }
+    }
+
+    /* The second row again, without them; then everything (DECALN has none) */
+    for (int i = 0; i < 2; i++) {
+        feed_str(term, i == 0 ? "\033]8;;\033\\\033[m\033[66;2;1;2;20$x"
+                              : "\033]8;;https://example.com/\033\\\033[4:3m\033#8");
+        for (int r = 0; r < 6; r++) {
+            const struct row *row = grid_row(term->grid, r);
+            const bool kept = i == 0 && (r == 0 || r == 2);
+
+            tests++;
+            if ((range_at(row, true, 3) != NULL) != kept ||
+                (range_at(row, false, 3) != NULL) != kept)
+            {
+                failures++;
+                fprintf(stderr, "FAIL: filled again: row %d: what was there before %s\n",
+                        r, kept ? "is gone" : "is still there");
+            }
+        }
+    }
+
+    free_term(term);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -1728,6 +1836,52 @@ main(int argc, char *argv[])
          "\033[1;17H\033[4:3mUUUU\033[0m\033[1;15H\033[3@\033[2;1H");
     test("cut off wide characters, reflowed",
          "\033[?7l\033[1;999H\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd\r\n\033[999G\xe6\x97\xa5\033[?7h\r\nend");
+
+#define ST "\033\\"
+#define SIXEL(params, data) "\033P" params "q" data ST
+    /* (Each was the end of foot, or wrote where nothing of it is) */
+    test_survives("image without scrolling, in two parts", 60, 11,
+                  "\033[?80h\033[T" SIXEL("2", "R"));
+    test_survives("image below the scrolling region", 56, 21,
+                  "\033[;5r\033[47H" SIXEL("3", "\\"));
+    test_survives("image below the scrolling region, larger than what's left", 20, 6,
+                  "\033[1;2r\033[5H" SIXEL("", "\"1;1;8;400#1~-~-~-~-~-~-~-~-~"));
+    test_survives("image without a width", 20, 6,
+                  SIXEL("", "-") SIXEL("", "--") "text" SIXEL("", "\"1;1;0;40-"));
+    test_survives("image cut off at the maximum height", 20, 6,
+                  "\033[?2;3;100;20S" SIXEL("", "\"1;1~-~-~-~-~-~-~-~-~"));
+    test_survives("aspect ratio changed after a new line", 20, 6,
+                  "\033[?2;3;100;48S" SIXEL("2", "-\"2;;6;19-x"));
+    test_survives("raster attributes, and no pixels", 20, 6,
+                  SIXEL("", "\"1;1;0;100~-~") SIXEL("", "\"1;1;100;0~-~") SIXEL("", "\"1;1;0;0~"));
+    test_survives("palette freed twice", 20, 6, SIXEL("", "~") "\033[?1;2S");
+    test_survives("raster attributes twice", 20, 6,
+                  SIXEL("", "\"1;1;10;6#1~~~~~~~~\"1;1;6;10#1~~~~~~~~~~"));
+    test_survives("cursor position, origin mode, far below the region", 80, 24,
+                  "\033[5;10r\033[?6h\033[2147483647;1H\033[J"
+                  "\033[2147483647;2147483647f\033[2147483647d\nX");
+    test_survives("rectangle, origin mode, far below the region", 80, 24,
+                  "\033[5;10r\033[?6h\033[65;2147483647;1;2147483647;5$x"
+                  "\033[2147483647;1;2147483647;5$z");
+    test_survives("link whose cell is shared by two characters", 80, 24,
+                  "\033]8;id=a;http://x\a\u200d \u200d\b\b\n\n\t\u0301\ufe0f\u093e\b\b"
+                  "\u200d\u093e\U0001f469\u200d\U0001f469\u200d\U0001f467\u200d\u093e");
+    test_survives("image taller than what's printed of it, origin mode", 8, 9,
+                  "\033[5;8r\033[?6h" SIXEL("2;1", "\"1;1;16;160#1~") "\033[10A\tX");
+    test_survives("image that doesn't fit above the rows below it", 14, 8,
+                  "\033[?1049h\033[3;4r\033[3H" SIXEL("3;1", "\"2;1;300;100-") "\n\033[S");
+
+    test_image("image", SIXEL("", "\"1;1;16;32#1~-~"), 1, 0, 2, 2);
+    test_image("image without scrolling", "\033[3;3H\033[?80h" SIXEL("", "\"1;1;16;32#1~-~"),
+               1, 0, 2, 2);
+    test_image("image below the scrolling region",
+               "\033[1;2r\033[5H" SIXEL("", "\"1;1;16;32#1~-~"), 1, 4, 2, 2);
+    test_image("image below the scrolling region, cut off",
+               "\033[1;2r\033[5H" SIXEL("", "\"1;1;16;64#1~-~"), 1, 4, 2, 2);
+    test_image("no image: only new lines", SIXEL("", "---"), 0, 0, 0, 0);
+#undef SIXEL
+#undef ST
+    test_fill();
 
     test_scroll_damage();
     test_resume();

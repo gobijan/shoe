@@ -1264,13 +1264,26 @@ sixel_unhook(struct terminal *term)
     const int rows_needed =
         (term->sixel.image.height + term->cell_height - 1) / term->cell_height;
 
+    /* Rows that stay where they are, below an image that scrolls */
+    int rows_below = 0;
+    if (do_scroll) {
+        if (start_row < term->scroll_region.end)
+            rows_below = term->rows - term->scroll_region.end;
+        else {
+            /* Below the scrolling region, nothing scrolls: there's
+             * only what's left of the screen */
+            rows_avail = min(rows_avail, term->rows - start_row);
+        }
+    }
+
     bool free_image_data = true;
 
     /* We do not allow sixels to cross the scrollback wrap-around, as
      * this makes intersection calculations much more complicated */
     while (pixel_rows_left > 0 &&
+           term->sixel.image.width > 0 &&
            rows_avail > 0 &&
-           rows_needed <= term->grid->num_rows)
+           rows_needed <= term->grid->num_rows - rows_below)
     {
         const int cur_row = (term->grid->offset + start_row) & (term->grid->num_rows - 1);
         const int rows_left_until_wrap_around = term->grid->num_rows - cur_row;
@@ -1366,16 +1379,17 @@ sixel_unhook(struct terminal *term)
                 const int pixel_rows = pixel_rows_left > 0
                     ? image.original.height
                     : term->sixel.pos.row;
-                const int term_rows =
-                    (pixel_rows + term->cell_height - 1) / term->cell_height;
-
-                xassert(term_rows <= image.rows);
+                /* (It may be below an image that's been cut off at the
+                 * maximum height) */
+                const int term_rows = min(
+                    (pixel_rows + term->cell_height - 1) / term->cell_height,
+                    image.rows);
 
                 row -= (image.rows - term_rows);
 
                 term_cursor_to(
                     term,
-                    max(0, row),
+                    max(term_row_rel_to_abs(term, 0), row),
                     (term->sixel.cursor_right_of_graphics
                      ? min(image.pos.col + image.cols, term->cols - 1)
                      : image.pos.col));
@@ -1416,7 +1430,7 @@ sixel_unhook(struct terminal *term)
         if (do_scroll)
             start_row = term->grid->cursor.point.row;
         else
-            start_row -= image.rows;
+            start_row += image.rows;
     }
 
     if (free_image_data)
@@ -1496,7 +1510,8 @@ resize_horizontally(struct terminal *term, int new_width_mutable)
          n < end;
          n += new_width, o += old_width)
     {
-        memcpy(n, o, old_width * sizeof(uint32_t));
+        if (old_width > 0)
+            memcpy(n, o, old_width * sizeof(uint32_t));
         memset_u32(&n[old_width], bg, new_width - old_width);
     }
 
@@ -1654,7 +1669,8 @@ resize(struct terminal *term, int new_width_mutable, int new_height_mutable)
              n < end;
              n += new_width, o += old_width)
         {
-            memcpy(n, o, old_width * sizeof(uint32_t));
+            if (old_width > 0)
+                memcpy(n, o, old_width * sizeof(uint32_t));
             memset_u32(&n[old_width], bg, new_width - old_width);
         }
         free(old_data);
@@ -1918,7 +1934,8 @@ decgra(struct terminal *term, uint8_t c)
         pad = pad > 0 ? min(pad, 5) : 1;
 
         if (likely(term->sixel.image.width == 0 &&
-                   term->sixel.image.height == 0))
+                   term->sixel.image.height == 0 &&
+                   term->sixel.pos.row == 0))
         {
             term->sixel.pan = pan;
             term->sixel.pad = pad;
@@ -1967,7 +1984,8 @@ decgra(struct terminal *term, uint8_t c)
          *
          * [^1]: i.e. it's a NOP if the sixel is transparent
          */
-        if (ph >= term->sixel.image.width && pv >= term->sixel.image.height &&
+        if (ph > 0 &&
+            ph >= term->sixel.image.width && pv >= term->sixel.image.height &&
             ph <= term->sixel.max_width && pv <= term->sixel.max_height)
         {
             /*

@@ -3023,7 +3023,8 @@ term_row_rel_to_abs(const struct terminal *term, int row)
         return min(row, term->rows - 1);
 
     case ORIGIN_RELATIVE:
-        return min(row + term->scroll_region.start, term->scroll_region.end - 1);
+        return term->scroll_region.start +
+            min(row, term->scroll_region.end - 1 - term->scroll_region.start);
     }
 
     BUG("Invalid cursor_origin value");
@@ -4085,12 +4086,12 @@ term_fill(struct terminal *term, int r, int c, uint8_t data, size_t count,
 
     const struct cell *last = &row->cells[c + count];
     for (struct cell *cell = &row->cells[c]; cell < last; cell++) {
+        const int col = cell - row->cells;
         cell->wc = data;
         cell->attrs = attrs;
 
-        /* TODO: why do we print the URI here, and then erase it below? */
         if (unlikely(use_sgr_attrs && term->vt.osc8.uri != NULL)) {
-            grid_row_uri_range_put(row, c, term->vt.osc8.uri, term->vt.osc8.id);
+            grid_row_uri_range_put(row, col, term->vt.osc8.uri, term->vt.osc8.id);
 
             switch (term->conf->url.osc8_underline) {
             case OSC8_UNDERLINE_ALWAYS:
@@ -4106,16 +4107,17 @@ term_fill(struct terminal *term, int r, int c, uint8_t data, size_t count,
                      (term->vt.underline.style > UNDERLINE_SINGLE ||
                       term->vt.underline.color_src != COLOR_DEFAULT)))
         {
-            grid_row_underline_range_put(row, c, term->vt.underline);
+            grid_row_underline_range_put(row, col, term->vt.underline);
         }
     }
 
     if (unlikely(row->extra != NULL)) {
-        if (likely(term->vt.osc8.uri != NULL))
+        if (likely(!use_sgr_attrs || term->vt.osc8.uri == NULL))
             grid_row_uri_range_erase(row, c, c + count - 1);
 
-        if (likely(term->vt.underline.style <= UNDERLINE_SINGLE &&
-                   term->vt.underline.color_src == COLOR_DEFAULT))
+        if (likely(!use_sgr_attrs ||
+                   (term->vt.underline.style <= UNDERLINE_SINGLE &&
+                    term->vt.underline.color_src == COLOR_DEFAULT)))
         {
             /* No extended/styled underlines active, so erase any such
                attributes at the target columns */

@@ -1055,7 +1055,9 @@ render_cell(struct terminal *term, pixman_image_t *pix,
                         break;
                     }
 
-                    underline_style = range->underline.style;
+                    /* Only a color, if it's DECCARA that underlined it */
+                    if (range->underline.style != UNDERLINE_NONE)
+                        underline_style = range->underline.style;
                     break;
                 }
             }
