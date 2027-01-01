@@ -2075,7 +2075,7 @@ value_to_key_combos(struct context *ctx, int action,
         new_combo->action = action;
         new_combo->aux = *aux;
         new_combo->aux.master_copy = idx == 0;
-        aux->master_copy = false;  /* Transfered to new_combo */
+        aux->master_copy = false;  /* Transferred to new_combo */
         memset(&new_combo->modifiers, 0, sizeof(new_combo->modifiers));
         new_combo->path = ctx->path;
         new_combo->lineno = ctx->lineno;
