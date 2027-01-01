@@ -1508,10 +1508,12 @@ resize_horizontally(struct terminal *term, int new_width_mutable)
     const uint32_t *end = &new_data[alloc_height * new_width];
     for (uint32_t *n = new_data, *o = old_data;
          n < end;
-         n += new_width, o += old_width)
+         n += new_width)
     {
-        if (old_width > 0)
+        if (old_width > 0) {
             memcpy(n, o, old_width * sizeof(uint32_t));
+            o += old_width;
+        }
         memset_u32(&n[old_width], bg, new_width - old_width);
     }
 
@@ -1667,10 +1669,12 @@ resize(struct terminal *term, int new_width_mutable, int new_height_mutable)
 
         for (uint32_t *n = new_data, *o = old_data;
              n < end;
-             n += new_width, o += old_width)
+             n += new_width)
         {
-            if (old_width > 0)
+            if (old_width > 0) {
                 memcpy(n, o, old_width * sizeof(uint32_t));
+                o += old_width;
+            }
             memset_u32(&n[old_width], bg, new_width - old_width);
         }
         free(old_data);

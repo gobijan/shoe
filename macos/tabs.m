@@ -723,7 +723,8 @@ make_title_label(void)
             text = @"⌘9";
     }
 
-    NSColor *color = self.isKeyWindow ? NSColor.labelColor : NSColor.secondaryLabelColor;
+    NSColor *color = (self.isKeyWindow || self.isMainWindow)
+        ? NSColor.labelColor : NSColor.secondaryLabelColor;
 
     /* The status, before it (tabs only: a window alone has no place for it) */
     enum status_state shown_status = STATUS_NONE;
@@ -818,7 +819,9 @@ make_title_label(void)
     NSString *title = self.title.length > 0 ? self.title : (forLabel ? @" " : @"");
     NSTextAttachment *att = [[NSTextAttachment alloc] init];
     att.image = program_icon_tab_image(_programIcon, active);
-    att.bounds = CGRectMake(0.0, -2.8, 13.5, 13.5);
+    const CGFloat size = forLabel ? 14.0 : 13.0;
+    const CGFloat y = forLabel ? -2.4 : -2.6;
+    att.bounds = CGRectMake(0.0, y, size, size);
 
     NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
     [out appendAttributedString:[NSAttributedString attributedStringWithAttachment:att]];

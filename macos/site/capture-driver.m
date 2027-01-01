@@ -14,6 +14,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreImage/CoreImage.h>
+#import <CoreText/CoreText.h>
 #import <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,19 +209,34 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
     const CGFloat scale = 2.0;
 
     /*
-     * When titlebar tabs are visible, capture the tab track separately so we can
-     * draw crisp macOS pill chrome cleanly underneath without macOS 26's offscreen
-     * NSGlassEffectView rectangular border artifacts.
+     * When titlebar tabs / Liquid Glass titlebar controls are visible, hide them
+     * during offscreen cacheDisplayInRect: and composite crisp 2x versions directly
+     * so macOS 26's offscreen NSGlassEffectView / NSBezelStyleGlass artifacts
+     * (missing glass pill, inverted track, black button title) never appear.
      */
     NSView *tabTrack = find_view_by_class(tf, @"NSTabBarTrackView");
     BOOL hadTabTrack = (tabTrack != nil && !tabTrack.hidden && !NSIsEmptyRect(tabTrack.bounds));
     if (hadTabTrack)
         tabTrack.hidden = YES;
 
+    NSView *switcherBtn = find_view_by_class(tf, @"FootSwitcherButton");
+    BOOL hadSwitcherBtn = (switcherBtn != nil && !switcherBtn.hidden && !NSIsEmptyRect(switcherBtn.bounds));
+    if (hadSwitcherBtn)
+        switcherBtn.hidden = YES;
+
+    NSView *newTabBtn = hadTabTrack ? find_view_by_class(tf, @"NSTabBarNewTabButton") : nil;
+    BOOL hadNewTabBtn = (newTabBtn != nil && !newTabBtn.hidden && !NSIsEmptyRect(newTabBtn.bounds));
+    if (hadNewTabBtn)
+        newTabBtn.hidden = YES;
+
     NSBitmapImageRep *winRep = make_retina_rep(tf.bounds.size, scale);
     if (winRep == nil) {
         if (hadTabTrack)
             tabTrack.hidden = NO;
+        if (hadSwitcherBtn)
+            switcherBtn.hidden = NO;
+        if (hadNewTabBtn)
+            newTabBtn.hidden = NO;
         fprintf(stderr, "capture-driver: make_retina_rep failed\n");
         return;
     }
@@ -228,6 +244,10 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
 
     if (hadTabTrack)
         tabTrack.hidden = NO;
+    if (hadSwitcherBtn)
+        switcherBtn.hidden = NO;
+    if (hadNewTabBtn)
+        newTabBtn.hidden = NO;
 
     const CGFloat winW = tf.bounds.size.width;
     const CGFloat winH = tf.bounds.size.height;
@@ -269,9 +289,116 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
     CGContextDrawImage(ctx, winRect, winRep.CGImage);
 
     /*
+     * Composite clean 2x Switch Terminal glass button (matching macOS 26
+     * NSBezelStyleGlass: subtle circular glass when idle, capsule with accent
+     * icon and crisp white tabular count when terminals wait/finish/fail).
+     */
+    if (hadSwitcherBtn && [switcherBtn isKindOfClass:[NSButton class]]) {
+        NSButton *btn = (NSButton *)switcherBtn;
+        NSRect sr = [btn convertRect:btn.bounds toView:tf];
+        CGFloat srY = tf.isFlipped ? (winH - NSMaxY(sr)) : NSMinY(sr);
+        const CGRect sRect = CGRectMake(pad + sr.origin.x, pad + srY, sr.size.width, sr.size.height);
+        const CGFloat sRad = sRect.size.height * 0.5;
+        NSString *badgeText = btn.title.length > 0 ? btn.title : @"";
+        const BOOL hasCount = badgeText.length > 0;
+
+        CGPathRef pillPath = rounded_rect_path(sRect, sRad);
+        CGContextSaveGState(ctx);
+        if (hasCount) {
+            CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.09);
+            CGContextAddPath(ctx, pillPath);
+            CGContextFillPath(ctx);
+            CGContextSetRGBStrokeColor(ctx, 0.24, 0.58, 1.0, 0.52);
+            CGContextSetLineWidth(ctx, 0.75);
+        } else {
+            CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.065);
+            CGContextAddPath(ctx, pillPath);
+            CGContextFillPath(ctx);
+            CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.12);
+            CGContextSetLineWidth(ctx, 0.5);
+        }
+        CGPathRef rimPath = rounded_rect_path(CGRectInset(sRect, 0.375, 0.375), sRad - 0.375);
+        CGContextAddPath(ctx, rimPath);
+        CGContextStrokePath(ctx);
+        CGPathRelease(rimPath);
+        CGPathRelease(pillPath);
+
+        NSImage *sym = [NSImage imageWithSystemSymbolName:@"square.stack"
+                                 accessibilityDescription:nil];
+        NSImageSymbolConfiguration *sizeCfg = [NSImageSymbolConfiguration
+            configurationWithPointSize:(hasCount ? 12.5 : 13.0)
+                                weight:NSFontWeightMedium];
+        NSColor *symColor = hasCount
+            ? [NSColor colorWithSRGBRed:0.22 green:0.56 blue:1.0 alpha:1.0]
+            : [NSColor colorWithWhite:1.0 alpha:0.86];
+        NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+            configurationWithHierarchicalColor:symColor];
+        NSImage *cfgSym = [sym imageWithSymbolConfiguration:
+            [sizeCfg configurationByApplyingConfiguration:colorCfg]];
+        if (cfgSym == nil)
+            cfgSym = sym;
+
+        const CGFloat midY = CGRectGetMidY(sRect);
+        const NSSize symSz = cfgSym.size;
+
+        if (hasCount) {
+            NSFont *cntFont = [NSFont monospacedDigitSystemFontOfSize:12.5
+                                                               weight:NSFontWeightSemibold];
+            NSAttributedString *cntAttr = [[NSAttributedString alloc]
+                initWithString:badgeText
+                    attributes:@{
+                        NSFontAttributeName: cntFont,
+                        NSForegroundColorAttributeName: [NSColor colorWithWhite:1.0 alpha:0.95],
+                    }];
+            CTLineRef cntLine = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)cntAttr);
+            const CGFloat cntW = (CGFloat)CTLineGetTypographicBounds(cntLine, NULL, NULL, NULL);
+            const CGFloat gap = 4.5;
+            const CGFloat totalW = symSz.width + gap + cntW;
+            const CGFloat startX = round((CGRectGetMidX(sRect) - totalW * 0.5) * scale) / scale;
+
+            NSGraphicsContext *nsCtx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:nsCtx];
+            [[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] performAsCurrentDrawingAppearance:^{
+                CGFloat symY = round((midY - symSz.height * 0.5) * scale) / scale;
+                [cfgSym drawInRect:NSMakeRect(startX, symY, symSz.width, symSz.height)
+                          fromRect:NSZeroRect
+                         operation:NSCompositingOperationSourceOver
+                          fraction:1.0
+                    respectFlipped:YES
+                             hints:nil];
+            }];
+            [NSGraphicsContext restoreGraphicsState];
+
+            const CGFloat textX = round((startX + symSz.width + gap) * scale) / scale;
+            const CGFloat textY = round((midY - cntFont.capHeight * 0.5) * scale) / scale;
+            CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+            CGContextSetTextPosition(ctx, textX, textY);
+            CTLineDraw(cntLine, ctx);
+            CFRelease(cntLine);
+        } else {
+            NSGraphicsContext *nsCtx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:nsCtx];
+            [[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] performAsCurrentDrawingAppearance:^{
+                CGFloat symX = round((CGRectGetMidX(sRect) - symSz.width * 0.5) * scale) / scale;
+                CGFloat symY = round((midY - symSz.height * 0.5) * scale) / scale;
+                [cfgSym drawInRect:NSMakeRect(symX, symY, symSz.width, symSz.height)
+                          fromRect:NSZeroRect
+                         operation:NSCompositingOperationSourceOver
+                          fraction:1.0
+                    respectFlipped:YES
+                             hints:nil];
+            }];
+            [NSGraphicsContext restoreGraphicsState];
+        }
+        CGContextRestoreGState(ctx);
+    }
+
+    /*
      * Composite clean 2x titlebar tab bar (pill track, active tab pill, dividers,
-     * tab titles, and FootTabLabel status/shortcut accessories) directly, avoiding
-     * macOS 26's offscreen NSGlassEffectView rectangular border & inversion artifacts.
+     * tab icons & titles centered with CoreText, and FootTabLabel accessories),
+     * avoiding macOS 26's offscreen NSGlassEffectView artifacts.
      */
     if (hadTabTrack) {
         NSRect tr = [tabTrack convertRect:tabTrack.bounds toView:tf];
@@ -279,15 +406,15 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
         const CGRect trackRect = CGRectMake(pad + tr.origin.x, pad + trY, tr.size.width, tr.size.height);
         const CGFloat trackR = trackRect.size.height * 0.5;
 
-        /* Track pill backdrop + subtle hairline rim */
+        /* Track pill backdrop + crisp hairline rim (remains legible on pure black & video) */
         CGPathRef trackPath = rounded_rect_path(trackRect, trackR);
         CGContextSaveGState(ctx);
-        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.055);
+        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.072);
         CGContextAddPath(ctx, trackPath);
         CGContextFillPath(ctx);
-        CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.09);
-        CGContextSetLineWidth(ctx, 0.5);
-        CGPathRef trackRim = rounded_rect_path(CGRectInset(trackRect, 0.25, 0.25), trackR - 0.25);
+        CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.13);
+        CGContextSetLineWidth(ctx, 0.75);
+        CGPathRef trackRim = rounded_rect_path(CGRectInset(trackRect, 0.375, 0.375), trackR - 0.375);
         CGContextAddPath(ctx, trackRim);
         CGContextStrokePath(ctx);
         CGPathRelease(trackRim);
@@ -307,6 +434,7 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
         if (selIdx == NSNotFound)
             selIdx = 0;
 
+        NSAppearance *darkApp = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         const NSUInteger count = MIN(tabButtons.count, tabs.count);
         for (NSUInteger i = 0; i < count; i++) {
             NSView *btn = tabButtons[i];
@@ -314,15 +442,16 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
             NSRect br = [btn convertRect:btn.bounds toView:tf];
             CGFloat brY = tf.isFlipped ? (winH - NSMaxY(br)) : NSMinY(br);
             CGRect bRect = CGRectMake(pad + br.origin.x, pad + brY, br.size.width, br.size.height);
+            const CGFloat midY = CGRectGetMidY(bRect);
 
             if (i == selIdx) {
                 CGFloat r = bRect.size.height * 0.5;
                 CGPathRef pillPath = rounded_rect_path(bRect, r);
                 CGContextSaveGState(ctx);
-                CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.13);
+                CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.155);
                 CGContextAddPath(ctx, pillPath);
                 CGContextFillPath(ctx);
-                CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.14);
+                CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.18);
                 CGContextSetLineWidth(ctx, 0.5);
                 CGPathRef pillRim = rounded_rect_path(CGRectInset(bRect, 0.25, 0.25), r - 0.25);
                 CGContextAddPath(ctx, pillRim);
@@ -335,9 +464,9 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
             if (i + 1 < count && i != selIdx && (i + 1) != selIdx) {
                 CGFloat sepX = floor((CGRectGetMaxX(bRect) + 0.5) * scale) / scale;
                 CGFloat sepH = 12.0;
-                CGFloat sepY = CGRectGetMidY(bRect) - sepH * 0.5;
+                CGFloat sepY = midY - sepH * 0.5;
                 CGContextSaveGState(ctx);
-                CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.14);
+                CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.16);
                 CGContextFillRect(ctx, CGRectMake(sepX, sepY, 1.0 / scale, sepH));
                 CGContextRestoreGState(ctx);
             }
@@ -352,53 +481,127 @@ capture_window(NSWindow *win, NSString *outPath, BOOL padded)
                 if (accRep != nil) {
                     [acc cacheDisplayInRect:acc.bounds toBitmapImageRep:accRep];
                     CGFloat accX = CGRectGetMaxX(bRect) - accSz.width - 10.0;
-                    CGFloat accY = round((CGRectGetMidY(bRect) - accSz.height * 0.5) * scale) / scale;
+                    CGFloat accY = round((midY - accSz.height * 0.5) * scale) / scale;
                     CGContextDrawImage(ctx, CGRectMake(accX, accY, accSz.width, accSz.height), accRep.CGImage);
                     rightInset = accSz.width + 16.0;
                 }
             }
 
-            /* Draw crisp 2x tab title (with program icon attachment if present) centered in the pill */
-            NSFont *font = [NSFont systemFontOfSize:12.0
+            /* Extract program icon attachment (if set on NSWindowTab) and plain title */
+            NSImage *iconImg = nil;
+            NSAttributedString *baseAttr = tabWin.tab.attributedTitle;
+            if (baseAttr != nil && baseAttr.length > 0) {
+                NSTextAttachment *att = [baseAttr attribute:NSAttachmentAttributeName
+                                                    atIndex:0
+                                             effectiveRange:NULL];
+                if ([att isKindOfClass:[NSTextAttachment class]])
+                    iconImg = att.image;
+            }
+            NSString *title = tabWin.title.length > 0 ? tabWin.title : @"Shoe";
+
+            /* Draw crisp 2x tab icon + title mathematically centered on midY */
+            NSFont *font = [NSFont systemFontOfSize:11.5
                                              weight:(i == selIdx) ? NSFontWeightSemibold : NSFontWeightMedium];
             NSColor *color = (i == selIdx)
                 ? [NSColor colorWithWhite:1.0 alpha:0.95]
-                : [NSColor colorWithWhite:1.0 alpha:0.58];
-            NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
-            para.alignment = NSTextAlignmentCenter;
-            para.lineBreakMode = NSLineBreakByTruncatingTail;
-            NSDictionary *attrs = @{
+                : [NSColor colorWithWhite:1.0 alpha:0.64];
+            NSDictionary *textAttrs = @{
                 NSFontAttributeName: font,
                 NSForegroundColorAttributeName: color,
-                NSParagraphStyleAttributeName: para,
             };
-            NSAttributedString *baseAttr = tabWin.tab.attributedTitle;
-            NSMutableAttributedString *drawAttr = nil;
-            if (baseAttr != nil && baseAttr.length > 0) {
-                drawAttr = [baseAttr mutableCopy];
-                [drawAttr addAttributes:attrs range:NSMakeRange(0, drawAttr.length)];
-            } else {
-                NSString *title = tabWin.title.length > 0 ? tabWin.title : @"Shoe";
-                drawAttr = [[NSMutableAttributedString alloc] initWithString:title attributes:attrs];
+            NSAttributedString *titleAttr = [[NSAttributedString alloc]
+                initWithString:title attributes:textAttrs];
+            CTLineRef fullLine = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)titleAttr);
+            const CGFloat fullTextW = (CGFloat)CTLineGetTypographicBounds(fullLine, NULL, NULL, NULL);
+
+            const CGFloat iconSz = (iconImg != nil) ? 13.0 : 0.0;
+            const CGFloat iconGap = (iconImg != nil) ? 5.0 : 0.0;
+            const CGFloat leftMin = bRect.origin.x + 10.0;
+            const CGFloat rightMax = CGRectGetMaxX(bRect) - rightInset;
+            const CGFloat availW = MAX(10.0, rightMax - leftMin);
+            const CGFloat maxTextW = MAX(4.0, availW - iconSz - iconGap);
+
+            CTLineRef drawLine = fullLine;
+            if (fullTextW > maxTextW) {
+                NSAttributedString *ellAttr = [[NSAttributedString alloc]
+                    initWithString:@"…" attributes:textAttrs];
+                CTLineRef ellLine = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)ellAttr);
+                CTLineRef trunc = CTLineCreateTruncatedLine(fullLine, maxTextW, kCTLineTruncationEnd, ellLine);
+                CFRelease(ellLine);
+                if (trunc != NULL)
+                    drawLine = trunc;
             }
-            CGFloat textH = ceil(font.ascender - font.descender);
-            CGFloat padSide = MAX(14.0, rightInset);
-            CGFloat maxW = bRect.size.width - padSide * 2.0;
-            if (maxW < 24.0) {
-                padSide = 10.0;
-                maxW = MAX(10.0, bRect.size.width - padSide - rightInset);
+            const CGFloat drawTextW = (CGFloat)CTLineGetTypographicBounds(drawLine, NULL, NULL, NULL);
+            const CGFloat totalW = iconSz + iconGap + drawTextW;
+
+            /* True pill center when it fits cleanly without crowding the right badge */
+            CGFloat startX = CGRectGetMidX(bRect) - totalW * 0.5;
+            if (startX + totalW > rightMax)
+                startX = rightMax - totalW;
+            if (startX < leftMin)
+                startX = leftMin;
+            startX = round(startX * scale) / scale;
+
+            if (iconImg != nil) {
+                const CGFloat iconY = round((midY - iconSz * 0.5) * scale) / scale;
+                NSGraphicsContext *nsCtx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
+                [NSGraphicsContext saveGraphicsState];
+                [NSGraphicsContext setCurrentContext:nsCtx];
+                [darkApp performAsCurrentDrawingAppearance:^{
+                    [iconImg drawInRect:NSMakeRect(startX, iconY, iconSz, iconSz)
+                               fromRect:NSZeroRect
+                              operation:NSCompositingOperationSourceOver
+                               fraction:1.0
+                         respectFlipped:YES
+                                  hints:nil];
+                }];
+                [NSGraphicsContext restoreGraphicsState];
             }
-            NSRect textRect = NSMakeRect(
-                bRect.origin.x + padSide,
-                round((CGRectGetMidY(bRect) - textH * 0.5) * scale) / scale,
-                maxW,
-                textH + 4.0);
-            NSGraphicsContext *nsCtx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
-            [NSGraphicsContext saveGraphicsState];
-            [NSGraphicsContext setCurrentContext:nsCtx];
-            [drawAttr drawWithRect:textRect
-                           options:(NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine)];
-            [NSGraphicsContext restoreGraphicsState];
+
+            const CGFloat textX = round((startX + iconSz + iconGap) * scale) / scale;
+            const CGFloat textBaselineY = round((midY - font.capHeight * 0.5) * scale) / scale;
+            CGContextSaveGState(ctx);
+            CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+            CGContextSetTextPosition(ctx, textX, textBaselineY);
+            CTLineDraw(drawLine, ctx);
+            CGContextRestoreGState(ctx);
+
+            if (drawLine != fullLine)
+                CFRelease(drawLine);
+            CFRelease(fullLine);
+        }
+
+        /* Composite crisp 2x circular Liquid Glass "+" New Tab button */
+        if (hadNewTabBtn) {
+            NSRect nr = [newTabBtn convertRect:newTabBtn.bounds toView:tf];
+            CGFloat nrY = tf.isFlipped ? (winH - NSMaxY(nr)) : NSMinY(nr);
+            const CGRect nRect = CGRectMake(pad + nr.origin.x, pad + nrY, nr.size.width, nr.size.height);
+            const CGFloat nRad = nRect.size.height * 0.5;
+            CGPathRef nPath = rounded_rect_path(nRect, nRad);
+            CGContextSaveGState(ctx);
+            CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.065);
+            CGContextAddPath(ctx, nPath);
+            CGContextFillPath(ctx);
+            CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.12);
+            CGContextSetLineWidth(ctx, 0.5);
+            CGPathRef nRim = rounded_rect_path(CGRectInset(nRect, 0.25, 0.25), nRad - 0.25);
+            CGContextAddPath(ctx, nRim);
+            CGContextStrokePath(ctx);
+            CGPathRelease(nRim);
+            CGPathRelease(nPath);
+
+            const CGFloat cx = CGRectGetMidX(nRect);
+            const CGFloat cy = CGRectGetMidY(nRect);
+            const CGFloat arm = 5.0;
+            CGContextSetRGBStrokeColor(ctx, 1.0, 1.0, 1.0, 0.84);
+            CGContextSetLineWidth(ctx, 1.35);
+            CGContextSetLineCap(ctx, kCGLineCapRound);
+            CGContextMoveToPoint(ctx, cx - arm, cy);
+            CGContextAddLineToPoint(ctx, cx + arm, cy);
+            CGContextMoveToPoint(ctx, cx, cy - arm);
+            CGContextAddLineToPoint(ctx, cx, cy + arm);
+            CGContextStrokePath(ctx);
+            CGContextRestoreGState(ctx);
         }
     }
 

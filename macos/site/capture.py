@@ -89,7 +89,7 @@ def compile_tools(tmp: Path):
     subprocess.run(
         [
             "xcrun", "cc", "-dynamiclib", "-fobjc-arc", "-O2",
-            "-framework", "AppKit", "-framework", "CoreImage",
+            "-framework", "AppKit", "-framework", "CoreImage", "-framework", "CoreText",
             "-o", str(driver), str(SITE / "capture-driver.m"),
         ],
         check=True,
