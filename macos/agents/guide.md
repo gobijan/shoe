@@ -16,7 +16,8 @@ the same: what you launch runs on the server, next to you. There,
 user's browser on their Mac (including the server's own, like
 `http://localhost:3000`): there's no browser on the server. `shoe @ copy` copies text or images (up to 15 MB) to the Mac's
 clipboard, and `shoe @ paste` reads it; on a server, both require
-focus on your terminal and matching `[security] osc52` permission. A file the user drops on your window there (a
+focus on your terminal and matching `[security] osc52` permission (by
+default, only copying is allowed). A file the user drops on your window there (a
 screenshot) is copied to the server: what you get is its path there.
 
 ## The commands

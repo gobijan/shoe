@@ -30,7 +30,7 @@ Common options can be changed without editing the file manually via **Shoe › S
 - **Bell** (`Sound`, `Flash`, `Notification`, `Bounce in the Dock`)
 - **Notify When a Command Finishes** (`Never`, `5s`, `10s`, `30s`, `60s`)
 - **Option as Alt**, **Hide the Mouse Pointer While Typing**, **Ask Before Closing a Running Program**, **Animate Splits**, **Focus Follows the Mouse (Splits)**, **Tabs in the Titlebar (New Windows)**
-- **Shell Integration**, **Persistent Sessions**, **Program Resume**, **Remote Control**, **Clipboard (OSC 52)** (`Copy and Paste`, `Copy Only`, `Paste Only`, `Disabled`)
+- **Shell Integration**, **Persistent Sessions**, **Program Resume**, **Remote Control**, **Clipboard (OSC 52)** (`Copy Only` by default, `Copy and Paste`, `Paste Only`, `Disabled`)
 - **Quake Terminal** position and auto-hide
 
 ## Themes & Light/Dark appearance

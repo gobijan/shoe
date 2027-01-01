@@ -68,7 +68,7 @@ shoe @ get-text --match=title:tests --command-output
 shoe @ send-text --id=3 --paste 'echo hello'
 shoe @ send-key --id=3 enter
 shoe @ copy < chart.png                          # copy text or image (up to 15 MB)
-shoe @ paste --mime=image/png > pasted.png       # read clipboard (focused + osc52)
+shoe @ paste --mime=image/png > pasted.png       # read clipboard (on a server: focused, osc52=enabled)
 shoe @ status blocked --kind=question "Deploy?"  # OSC 7501 status badge + notification
 shoe @ events                                    # stream terminal events as JSON lines
 shoe @ run Settings: Cursor: Beam                # run any menu/palette action

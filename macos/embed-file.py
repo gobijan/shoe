@@ -42,6 +42,7 @@ MACOS_DEFAULTS = [
      '# include=/Applications/Shoe.app/Contents/Resources/themes/<theme>  (e.g. catppuccin-mocha)\n'
      '# initial-color-theme=dark\n'),
     ('# launch=xdg-open ${url}\n', '# launch=open -- ${url}\n'),
+    ('# osc52=disabled  #', '# osc52=copy-enabled  #'),
 ]
 
 # The default colors, Grok Night and Grok Day (macos/default-colors.c)

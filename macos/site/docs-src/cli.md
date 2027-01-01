@@ -102,7 +102,7 @@ shoe @ get-text --id=4 --command-output
 
 ### `focus`, `set-title`, `close`
 
-- `shoe @ focus --id=ID`: Brings the terminal to the front and focuses it.
+- `shoe @ focus --id=ID`: Brings the terminal to the front and focuses it (over SSH, only while keyboard focus is already on a terminal of that same machine).
 - `shoe @ set-title [TITLE]`: Overrides the terminal's title; omit `TITLE` to let programs control it again.
 - `shoe @ close [--force]`: Closes the terminal (prompts if a program is running unless `--force` is passed).
 
@@ -111,7 +111,7 @@ shoe @ get-text --id=4 --command-output
 Accesses your Mac's clipboard directly over the control socket, or over `shoed --bridge` from an [SSH Remote](ssh.md) session without going through the terminal's VT stream or requiring `tmux` passthrough.
 
 - `shoe @ copy [TEXT...]` copies literal text arguments (joined with spaces) or stdin (when no arguments are given or `--stdin` is passed), up to **15 MB** without VT/base64 overhead, including inside `tmux` and subshells. Magic bytes for **PNG**, **JPEG**, and **TIFF** images are auto-detected, or pass `--mime=TYPE` (`text/plain`, `text/html`, `image/png`, `image/jpeg`, `image/tiff`). Pass `--clear` to clear the clipboard. Over SSH, copying requires **both** keyboard focus on the calling remote terminal and `[security] osc52` set to `enabled` or `copy-enabled`.
-- `shoe @ paste [--mime=TYPE]` writes the Mac's clipboard to stdout (defaults to `text/plain`; converts images between PNG, JPEG, and TIFF as requested). Over SSH, reading the clipboard requires **both** keyboard focus on the calling remote terminal and `[security] osc52` set to `enabled` or `paste-enabled`.
+- `shoe @ paste [--mime=TYPE]` writes the Mac's clipboard to stdout (defaults to `text/plain`; converts images between PNG, JPEG, and TIFF as requested). Over SSH, reading the clipboard requires **both** keyboard focus on the calling remote terminal and `[security] osc52` set to `enabled` or `paste-enabled` (the default, `copy-enabled`, only allows copying).
 
 ```sh
 journalctl -n 200 | shoe @ copy

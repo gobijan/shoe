@@ -1039,7 +1039,8 @@ focus_terminal(struct terminal *term, bool activate)
     NSWindow *window = (__bridge NSWindow *)win->nswindow;
 
     if (activate) {
-        [NSApp activateIgnoringOtherApps:YES];
+        if (!control.scoped)
+            [NSApp activateIgnoringOtherApps:YES];
         [window makeKeyAndOrderFront:nil];
     }
     [(__bridge FootSplitView *)win->splits focusPane:win];
@@ -1054,6 +1055,12 @@ focus(NSMutableArray<NSString *> *args)
         return failed(error);
     if (args.count > 0)
         return failed([NSString stringWithFormat:@"focus: %@: unknown option", args[0]]);
+
+    if (control.scoped) {
+        struct seat *seat = app_seat();
+        if (seat == NULL || seat->kbd_focus == NULL || !in_scope(seat->kbd_focus))
+            return failed(@"focus: only while a terminal on this machine is focused");
+    }
 
     focus_terminal(term, true);
     return succeeded(nil);

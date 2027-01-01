@@ -674,7 +674,7 @@ class Tests:
                    'Option as Alt: By Keyboard Layout', 'Scrollback (New Windows): 1,000 Lines',
                    'Notify When a Command Finishes: Never', 'Quake Terminal: Left',
                    'Font Smoothing: 100%', 'Shell Integration (New Windows)',
-                   'Clipboard (OSC 52): Copy and Paste')
+                   'Clipboard (OSC 52): Copy Only')
             if 'Settings: Ask Before Closing a Running Program' in checked():
                 raise Failure(f'macos-confirm-close=no has a check mark: {checked()}')
             if int(platform.mac_ver()[0].split('.')[0]) >= 26:
@@ -798,12 +798,12 @@ class Tests:
                     len([line for line in got if '/themes/' in line]) != 1:
                 raise Failure(f'a theme for the other appearance: {themes()}, {got}')
 
-            # Clipboard (OSC 52) setting writes [security] osc52=copy-enabled
-            at('run', 'Settings: Clipboard (OSC 52): Copy Only')
+            # Clipboard (OSC 52) setting writes [security] osc52=enabled
+            at('run', 'Settings: Clipboard (OSC 52): Copy and Paste')
             got = lines()
-            if '[security]' not in got or 'osc52=copy-enabled' not in got:
+            if '[security]' not in got or 'osc52=enabled' not in got:
                 raise Failure(f'osc52 setting: {got}')
-            expect('osc52', 'Clipboard (OSC 52): Copy Only')
+            expect('osc52', 'Clipboard (OSC 52): Copy and Paste')
         except Failure as failure:
             failed = failure
         finally:
@@ -3212,9 +3212,11 @@ class Tests:
             there = there_entry['id']
             there_win = there_entry['window']
 
-            # Remote shoe @ copy and paste are BOTH rejected when unfocused
+            # Remote shoe @ copy, paste and focus are rejected when unfocused (or when local has focus)
             perform('unkey')
             at('copy', 'keep-before-unfocused')
+            if b'focused' not in typed_on(there, 'shoe @ focus', expect=1):
+                raise Failure('remote unfocused focus was not rejected')
             if b'focused' not in typed_on(there, 'printf "unfocused-remote-copy" | shoe @ copy',
                                          expect=1):
                 raise Failure('remote unfocused copy was not rejected')
@@ -3223,8 +3225,15 @@ class Tests:
             if b'focused' not in typed_on(there, 'shoe @ paste', expect=1):
                 raise Failure('remote unfocused paste was not rejected')
 
-            # Both work when the calling remote terminal is focused
+            perform(f'keyWindow {here_win}')
+            if b'focused' not in typed_on(there, 'shoe @ focus', expect=1):
+                raise Failure('remote focus stole focus from local terminal')
+            if b'focused' not in typed_on(there, 'shoe @ paste', expect=1):
+                raise Failure('remote paste succeeded while local terminal had focus')
+
+            # Focus and clipboard work when a terminal on that remote machine is focused
             perform(f'keyWindow {there_win}')
+            typed_on(there, 'shoe @ focus')
             typed_on(there, 'printf "focused-remote-copy" | shoe @ copy')
             if at('paste') != b'focused-remote-copy':
                 raise Failure(f'remote focused copy failed: {at("paste")!r}')

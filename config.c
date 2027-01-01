@@ -3948,7 +3948,7 @@ config_load(struct config *conf, const char *conf_path,
         .gamma_correct = GAMMA_CORRECT_DISABLED,
         .uppercase_regex_insert = true,
         .security = {
-            .osc52 = OSC52_DISABLED,
+            .osc52 = OSC52_COPY_ENABLED,
         },
         .bell = {
             .urgent = false,

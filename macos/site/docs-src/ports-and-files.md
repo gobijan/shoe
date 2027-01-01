@@ -62,4 +62,4 @@ shoe @ copy < screenshot.png
 shoe @ paste --mime=image/png > clipboard.png
 ```
 
-Both OSC 52 and remote `shoe @ copy` / `shoe @ paste` honor `[security] osc52` in `shoe.ini` (also configurable live under **Shoe › Settings › Clipboard (OSC 52)**). Over SSH, both copying to and reading from the Mac's clipboard require keyboard focus on the calling terminal.
+Both OSC 52 and remote `shoe @ copy` / `shoe @ paste` honor `[security] osc52` in `shoe.ini` (also configurable live under **Shoe › Settings › Clipboard (OSC 52)**). By default, programs can copy to your Mac's clipboard, but not read it (`osc52=copy-enabled`, **Copy Only**): on a server, anything you run could otherwise read what you last copied. To use `shoe @ paste` there, or paste in a remote editor via OSC 52, choose **Copy and Paste** (`osc52=enabled`). Over SSH, both copying to and reading from the Mac's clipboard also require keyboard focus on the calling terminal.
