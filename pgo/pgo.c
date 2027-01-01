@@ -130,10 +130,10 @@ render_worker_thread(void *_ctx)
     return 0;
 }
 
-bool
+enum gamma_correct
 wayl_do_linear_blending(const struct wayland *wayl, const struct config *conf)
 {
-    return false;
+    return GAMMA_CORRECT_DISABLED;
 }
 
 struct extraction_context *

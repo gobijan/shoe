@@ -101,6 +101,17 @@ attrs_to_font(const struct terminal *term, const struct attributes *attrs)
 }
 
 static pixman_color_t
+color_hex_to_pixman_gamma22(uint32_t color, uint16_t alpha)
+{
+    return (pixman_color_t){
+        .alpha = alpha,  /* Consider alpha linear already? */
+        .red = gamma22_decode_8_to_16((color >> 16) & 0xff),
+        .green = gamma22_decode_8_to_16((color >> 8) & 0xff),
+        .blue = gamma22_decode_8_to_16((color >> 0) & 0xff),
+    };
+}
+
+static pixman_color_t
 color_hex_to_pixman_srgb(uint32_t color, uint16_t alpha)
 {
     return (pixman_color_t){
@@ -112,19 +123,28 @@ color_hex_to_pixman_srgb(uint32_t color, uint16_t alpha)
 }
 
 static inline pixman_color_t
-color_hex_to_pixman_with_alpha(uint32_t color, uint16_t alpha, bool srgb)
+color_hex_to_pixman_with_alpha(uint32_t color, uint16_t alpha,
+                               enum gamma_correct gamma_correct)
 {
     pixman_color_t ret;
 
-    if (srgb)
-        ret = color_hex_to_pixman_srgb(color, alpha);
-    else {
+    switch (gamma_correct) {
+    case GAMMA_CORRECT_DISABLED:
         ret = (pixman_color_t){
             .red =   ((color >> 16 & 0xff) | (color >> 8 & 0xff00)),
             .green = ((color >>  8 & 0xff) | (color >> 0 & 0xff00)),
             .blue =  ((color >>  0 & 0xff) | (color << 8 & 0xff00)),
             .alpha = alpha,
-            };
+        };
+        break;
+
+    case GAMMA_CORRECT_GAMMA22:
+        ret = color_hex_to_pixman_gamma22(color, alpha);
+        break;
+
+    case GAMMA_CORRECT_SRGB:
+        ret = color_hex_to_pixman_srgb(color, alpha);
+        break;
     }
 
     ret.red = (uint32_t)ret.red * alpha / 0xffff;
@@ -135,10 +155,10 @@ color_hex_to_pixman_with_alpha(uint32_t color, uint16_t alpha, bool srgb)
 }
 
 static inline pixman_color_t
-color_hex_to_pixman(uint32_t color, bool srgb)
+color_hex_to_pixman(uint32_t color, enum gamma_correct gamma_correct)
 {
     /* Count on the compiler optimizing this */
-    return color_hex_to_pixman_with_alpha(color, 0xffff, srgb);
+    return color_hex_to_pixman_with_alpha(color, 0xffff, gamma_correct);
 }
 
 static inline int i_lerp(int from, int to, float t) {
@@ -471,7 +491,7 @@ static void
 cursor_colors_for_cell(const struct terminal *term, const struct cell *cell,
                        const pixman_color_t *fg, const pixman_color_t *bg,
                        pixman_color_t *cursor_color, pixman_color_t *text_color,
-                       bool gamma_correct)
+                       enum gamma_correct gamma_correct)
 {
     if (term->colors.cursor_bg >> 31)
         *cursor_color = color_hex_to_pixman(term->colors.cursor_bg, gamma_correct);
@@ -723,7 +743,8 @@ render_cell(struct terminal *term, pixman_image_t *pix,
     if (cell->attrs.blink && term->blink.state == BLINK_OFF)
         _fg = color_blend_towards(_fg, 0x00000000, term->conf->dim.amount);
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
     pixman_color_t fg = color_hex_to_pixman(_fg, gamma_correct);
     pixman_color_t bg = color_hex_to_pixman_with_alpha(_bg, alpha, gamma_correct);
 
@@ -934,9 +955,6 @@ render_cell(struct terminal *term, pixman_image_t *pix,
         int g_x = glyph->x;
         int g_y = glyph->y;
 
-        if (i > 0 && glyph->x >= 0 && cell_cols == 1)
-            g_x -= term->cell_width;
-
         if (unlikely(glyph->is_color_glyph)) {
             /* Glyph surface is a pre-rendered image (typically a color emoji...) */
             if (!(cell->attrs.blink && term->blink.state == BLINK_OFF)) {
@@ -1118,7 +1136,8 @@ render_margin(struct terminal *term, struct buffer *buf,
     const int bmargin = term->height - term->margins.bottom;
     const int line_count = end_line - start_line;
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
     const uint32_t _bg = !term->reverse ? term->colors.bg : term->colors.fg;
     uint16_t alpha = term->colors.alpha;
 
@@ -1606,7 +1625,8 @@ render_ime_preedit_for_seat(struct terminal *term, struct seat *seat,
     if (unlikely(term->is_searching))
         return;
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
 
     /* Adjust cursor position to viewport */
     struct coord cursor;
@@ -2163,17 +2183,17 @@ get_csd_data(const struct terminal *term, enum csd_surface surf_idx)
     int remaining_width = term->width;
 
     const int button_close_width = remaining_width >= button_width ? button_width : 0;
-    remaining_width -= button_close_width;
+    remaining_width = roundf(scale * (roundf(remaining_width / scale) - roundf(button_close_width / scale)));
     const int button_close_start = remaining_width;
 
     const int button_maximize_width = remaining_width >= button_width &&
         term->window->wm_capabilities.maximize ? button_width : 0;
-    remaining_width -= button_maximize_width;
+    remaining_width = roundf(scale * (roundf(remaining_width / scale) - roundf(button_maximize_width / scale)));
     const int button_maximize_start = remaining_width;
 
     const int button_minimize_width = remaining_width >= button_width &&
         term->window->wm_capabilities.minimize ? button_width : 0;
-    remaining_width -= button_minimize_width;
+    remaining_width = roundf(scale * (roundf(remaining_width / scale) - roundf(button_minimize_width / scale)));
     const int button_minimize_start = remaining_width;
 
     /*
@@ -2192,16 +2212,19 @@ get_csd_data(const struct terminal *term, enum csd_surface surf_idx)
         scale * (roundf(title_height / scale) + roundf(term->height / scale)));
 
     switch (surf_idx) {
-    case CSD_SURF_TITLE:  return (struct csd_data){            0, -title_height,      term->width,      title_height};
+    case CSD_SURF_TITLE:  return (struct csd_data){            0, -title_height,  remaining_width,      title_height};
     case CSD_SURF_LEFT:   return (struct csd_data){-border_width, -title_height,     border_width, left_right_height};
     case CSD_SURF_RIGHT:  return (struct csd_data){  term->width, -title_height,     border_width, left_right_height};
     case CSD_SURF_TOP:    return (struct csd_data){-border_width,    top_offset, top_bottom_width,      border_width};
     case CSD_SURF_BOTTOM: return (struct csd_data){-border_width,  term->height, top_bottom_width,      border_width};
 
     /* Positioned relative to CSD_SURF_TITLE */
-    case CSD_SURF_MINIMIZE: return (struct csd_data){button_minimize_start, 0, button_minimize_width, title_height};
-    case CSD_SURF_MAXIMIZE: return (struct csd_data){button_maximize_start, 0, button_maximize_width, title_height};
-    case CSD_SURF_CLOSE:    return (struct csd_data){   button_close_start, 0,    button_close_width, title_height};
+    case CSD_SURF_MINIMIZE:
+        return (struct csd_data){button_minimize_start, -title_height, button_minimize_width, title_height};
+    case CSD_SURF_MAXIMIZE:
+        return (struct csd_data){button_maximize_start, -title_height, button_maximize_width, title_height};
+    case CSD_SURF_CLOSE:
+        return (struct csd_data){   button_close_start, -title_height,    button_close_width, title_height};
 
     case CSD_SURF_COUNT:
         break;
@@ -2243,7 +2266,8 @@ render_osd(struct terminal *term, struct wayl_sub_surface *sub_surf,
     pixman_image_set_clip_region32(buf->pix[0], &clip);
     pixman_region32_fini(&clip);
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
     uint16_t alpha = _bg >> 24 | (_bg >> 24 << 8);
     pixman_color_t bg = color_hex_to_pixman_with_alpha(_bg, alpha, gamma_correct);
     pixman_image_fill_rectangles(
@@ -2325,6 +2349,14 @@ render_osd(struct terminal *term, struct wayl_sub_surface *sub_surf,
     wayl_surface_commit(&sub_surf->surface);
 }
 
+static uint32_t
+get_csd_titlebar_color(const struct terminal *term)
+{
+    return term->conf->csd.color.title_set
+        ? term->conf->csd.color.title
+        : 0xffu << 24 | term->conf->colors_dark.fg;
+}
+
 static void
 render_csd_title(struct terminal *term, const struct csd_data *info,
                  struct buffer *buf)
@@ -2335,9 +2367,7 @@ render_csd_title(struct terminal *term, const struct csd_data *info,
     if (info->width == 0 || info->height == 0)
         return;
 
-    uint32_t bg = term->conf->csd.color.title_set
-        ? term->conf->csd.color.title
-        : 0xffu << 24 | term->conf->colors_dark.fg;
+    uint32_t bg = get_csd_titlebar_color(term);
     uint32_t fg = term->conf->csd.color.buttons_set
         ? term->conf->csd.color.buttons
         : term->conf->colors_dark.bg;
@@ -2374,7 +2404,8 @@ render_csd_border(struct terminal *term, enum csd_surface surf_idx,
     if (info->width == 0 || info->height == 0)
         return;
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
 
     {
         /* Fully transparent - no need to do a color space transform */
@@ -2733,14 +2764,15 @@ render_csd_button(struct terminal *term, enum csd_surface surf_idx,
             alpha = _color >> 24 | (_color >> 24 << 8);
         }
     } else {
-        _color = 0;
-        alpha = 0;
+        _color = get_csd_titlebar_color(term);
+        alpha = _color >> 24 | (_color >> 24 << 8);
     }
 
     if (!term->visual_focus)
         _color = color_dim(term, _color);
 
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
     pixman_color_t color = color_hex_to_pixman_with_alpha(_color, alpha, gamma_correct);
     render_csd_part(term, surf, buf, info->width, info->height, &color);
 
@@ -3589,7 +3621,8 @@ render_search_box(struct terminal *term)
         : term->conf->colors_dark.use_custom.search_box_no_match;
 
     /* Background - yellow on empty/match, red on mismatch (default) */
-    const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+    const enum gamma_correct gamma_correct =
+        wayl_do_linear_blending(term->wl, term->conf);
     const pixman_color_t color = color_hex_to_pixman(
         is_match
         ? (custom_colors

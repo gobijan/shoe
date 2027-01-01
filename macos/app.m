@@ -2088,11 +2088,11 @@ wayl_fractional_scaling(const struct wayland *wayl)
     return false;
 }
 
-bool
+enum gamma_correct
 wayl_do_linear_blending(const struct wayland *wayl, const struct config *conf)
 {
     /* TODO: linear blending, with half-float IOSurfaces */
-    return false;
+    return GAMMA_CORRECT_DISABLED;
 }
 
 bool

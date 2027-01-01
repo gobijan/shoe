@@ -68,7 +68,11 @@ osc_to_clipboard(struct terminal *term, const char *target,
                               || term->conf->security.osc52 == OSC52_COPY_ENABLED;
 
     if (!copy_allowed) {
-        LOG_DBG("ignoring copy request: disabled in configuration");
+        static bool have_warned = false;
+        if (!have_warned) {
+            have_warned = true;
+            LOG_WARN("ignoring OSC-52 copy request: disabled in configuration");
+        }
         return;
     }
 
@@ -204,7 +208,11 @@ osc_from_clipboard(struct terminal *term, const char *source)
     const bool paste_allowed = term->conf->security.osc52 == OSC52_ENABLED
                                || term->conf->security.osc52 == OSC52_PASTE_ENABLED;
     if (!paste_allowed) {
-        LOG_DBG("ignoring paste request: disabled in configuration");
+        static bool have_warned = false;
+        if (!have_warned) {
+            have_warned = true;
+            LOG_WARN("ignoring OSC-52 paste request: disabled in configuration");
+        }
         return;
     }
 
@@ -1028,6 +1036,9 @@ kitty_notification(struct terminal *term, char *string)
         break;
 
     case PAYLOAD_ICON:
+        if (payload_size == 0)
+            break;
+
         if (notif->icon_data == NULL) {
             notif->icon_data = (uint8_t *)payload;
             notif->icon_data_sz = payload_size;
@@ -1193,6 +1204,13 @@ kitty_text_size(struct terminal *term, char *string)
          */
         for (size_t i = 0; i < len; i++)
             term_process_and_print_non_ascii(term, wchars[i]);
+        free(wchars);
+        return;
+    }
+
+    if (len > UINT8_MAX) {
+        /* composed::count is an uint8_t */
+        LOG_WARN("OSC-66: text too long (%zu codepoints), ignoring", len);
         free(wchars);
         return;
     }

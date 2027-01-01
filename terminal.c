@@ -1102,8 +1102,20 @@ reload_fonts(struct terminal *term, bool resize_grid)
     options->smoothing.strength = conf->macos.font_smoothing_strength;
 #endif
     options->color_glyphs.format = PIXMAN_a8r8g8b8;
-    options->color_glyphs.srgb_decode =
-        wayl_do_linear_blending(term->wl, term->conf);
+
+    switch (wayl_do_linear_blending(term->wl, term->conf)) {
+    case GAMMA_CORRECT_DISABLED:
+        options->color_glyphs.srgb_decode = FCFT_SRGB_DECODE_DISABLED;
+        break;
+
+    case GAMMA_CORRECT_GAMMA22:
+        options->color_glyphs.srgb_decode = FCFT_SRGB_DECODE_GAMMA22;
+        break;
+
+    case GAMMA_CORRECT_SRGB:
+        options->color_glyphs.srgb_decode = FCFT_SRGB_DECODE_SRGB;
+        break;
+    }
 
     if (shm_chain_bit_depth(term->render.chains.grid) >= SHM_BITS_10) {
         /*
@@ -1318,7 +1330,8 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
 
     const enum shm_bit_depth desired_bit_depth =
         conf->tweak.surface_bit_depth == SHM_BITS_AUTO
-            ? wayl_do_linear_blending(wayl, conf) ? SHM_BITS_16 : SHM_BITS_8
+            ? (wayl_do_linear_blending(wayl, conf) != GAMMA_CORRECT_DISABLED
+               ? SHM_BITS_16 : SHM_BITS_8)
             : conf->tweak.surface_bit_depth;
 
     const struct color_theme *theme = NULL;
@@ -1588,8 +1601,11 @@ term_window_configured(struct terminal *term)
         xassert(term->window->is_configured);
         fdm_add(term->fdm, term->ptmx, EPOLLIN, &fdm_ptmx, term);
 
-        const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
-        LOG_INFO("gamma-correct blending: %s", gamma_correct ? "enabled" : "disabled");
+        const enum gamma_correct gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
+        LOG_INFO("gamma-correct blending: %s",
+                 gamma_correct == GAMMA_CORRECT_GAMMA22 ? "enabled (gamma 2.2)"
+                     : gamma_correct == GAMMA_CORRECT_SRGB ? "enabled (sRGB)"
+                     : "disabled");
     }
 }
 

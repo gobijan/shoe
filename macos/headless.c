@@ -379,10 +379,10 @@ void wayl_win_set_fullscreen(struct wl_window *win, bool fullscreen) {}
 void wayl_win_set_maximized(struct wl_window *win, bool maximized) {}
 void wayl_surface_commit(struct wayl_surface *surf) {}
 
-bool
+enum gamma_correct
 wayl_do_linear_blending(const struct wayland *wayl, const struct config *conf)
 {
-    return false;
+    return GAMMA_CORRECT_DISABLED;
 }
 
 /* Rendering */

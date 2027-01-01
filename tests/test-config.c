@@ -491,7 +491,6 @@ test_section_main(void)
     test_boolean(&ctx, &parse_section_main, "box-drawings-uses-font-glyphs", &conf.box_drawings_uses_font_glyphs);
     test_boolean(&ctx, &parse_section_main, "locked-title", &conf.locked_title);
     test_boolean(&ctx, &parse_section_main, "dpi-aware", &conf.dpi_aware);
-    test_boolean(&ctx, &parse_section_main, "gamma-correct-blending", &conf.gamma_correct);
     test_boolean(&ctx, &parse_section_main, "uppercase-regex-insert", &conf.uppercase_regex_insert);
 
     test_pt_or_px(&ctx, &parse_section_main, "font-size-adjustment", &conf.font_size_adjustment.pt_or_px);  /* TODO: test ‘N%’ values too */
@@ -504,6 +503,22 @@ test_section_main(void)
 
     test_uint16(&ctx, &parse_section_main, "resize-delay-ms", &conf.resize_delay_ms);
     test_uint16(&ctx, &parse_section_main, "workers", &conf.render_worker_count);
+
+    test_enum(&ctx, &parse_section_main, "gamma-correct-blending",
+              11,
+              (const char *[]){"on", "true", "yes", "1", "off", "false", "no", "0", "disabled", "gamma22", "srgb"},
+              (int []){GAMMA_CORRECT_GAMMA22,
+                       GAMMA_CORRECT_GAMMA22,
+                       GAMMA_CORRECT_GAMMA22,
+                       GAMMA_CORRECT_GAMMA22,
+                       GAMMA_CORRECT_DISABLED,
+                       GAMMA_CORRECT_DISABLED,
+                       GAMMA_CORRECT_DISABLED,
+                       GAMMA_CORRECT_DISABLED,
+                       GAMMA_CORRECT_DISABLED,
+                       GAMMA_CORRECT_GAMMA22,
+                       GAMMA_CORRECT_SRGB},
+              (int *)&conf.gamma_correct);
 
     test_enum(&ctx, &parse_section_main, "selection-target",
               4,

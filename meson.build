@@ -169,7 +169,7 @@ if pixman.version().version_compare('>=0.46.0')
 endif
 
 tllist = dependency('tllist', version: '>=1.1.0', fallback: 'tllist')
-fcft = dependency('fcft', version: ['>=3.3.1', '<4.0.0'], fallback: 'fcft')
+fcft = dependency('fcft', version: ['>=3.4.0', '<4.0.0'], fallback: 'fcft')
 
 wayland_protocols_datadir = wayland_protocols.get_variable('pkgdatadir')
 

@@ -787,7 +787,7 @@ struct terminal {
 
         bool transparent_bg;
 
-        bool linear_blending;
+        enum gamma_correct gamma_correct;
         bool use_10bit;
         pixman_format_code_t pixman_fmt;
 

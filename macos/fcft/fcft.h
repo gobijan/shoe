@@ -229,11 +229,17 @@ void fcft_set_emoji_presentation(
     enum fcft_emoji_presentation presentation) FCFT_DEPRECATED;
 
 
+enum fcft_srgb_decode_function {
+    FCFT_SRGB_DECODE_DISABLED,
+    FCFT_SRGB_DECODE_GAMMA22,
+    FCFT_SRGB_DECODE_SRGB,
+};
+
 struct fcft_font_options {
     enum fcft_emoji_presentation emoji_presentation;
 
     struct {
-        bool srgb_decode;
+        enum fcft_srgb_decode_function srgb_decode;
         pixman_format_code_t format;
     } color_glyphs;
 

@@ -42,34 +42,39 @@ sgr_reset(struct terminal *term)
 static const char *
 csi_as_string(struct terminal *term, uint8_t final, int idx)
 {
-    static char msg[1024];
-    int c = snprintf(msg, sizeof(msg), "CSI: ");
+    /*
+     * Must be able to hold the largest possible CSI: 16 parameters,
+     * each with 16 sub-parameters, where each value is up to 10
+     * digits (plus a separator). I.e. slightly more than 3000 bytes.
+     */
+    static char msg[4096];
+    size_t c = xsnprintf(msg, sizeof(msg), "CSI: ");
 
     for (size_t i = idx >= 0 ? idx : 0;
          i < (idx >= 0 ? idx + 1 : term->vt.params.idx);
          i++)
     {
-        c += snprintf(&msg[c], sizeof(msg) - c, "%u",
-                      term->vt.params.v[i].value);
+        c += xsnprintf(&msg[c], sizeof(msg) - c, "%u",
+                       term->vt.params.v[i].value);
 
         for (size_t j = 0; j < term->vt.params.v[i].sub.idx; j++) {
-            c += snprintf(&msg[c], sizeof(msg) - c, ":%u",
-                          term->vt.params.v[i].sub.value[j]);
+            c += xsnprintf(&msg[c], sizeof(msg) - c, ":%u",
+                           term->vt.params.v[i].sub.value[j]);
         }
 
-        c += snprintf(&msg[c], sizeof(msg) - c, "%s",
-                      i == term->vt.params.idx - 1 ? "" : ";");
+        c += xsnprintf(&msg[c], sizeof(msg) - c, "%s",
+                       i == term->vt.params.idx - 1 ? "" : ";");
     }
 
     for (size_t i = 0; i < sizeof(term->vt.private); i++) {
         char value = (term->vt.private >> (i * 8)) & 0xff;
         if (value == 0)
             break;
-        c += snprintf(&msg[c], sizeof(msg) - c, "%c", value);
+        c += xsnprintf(&msg[c], sizeof(msg) - c, "%c", value);
     }
 
-    snprintf(&msg[c], sizeof(msg) - c, "%c (%u parameters)",
-             final, idx >= 0 ? 1 : term->vt.params.idx);
+    xsnprintf(&msg[c], sizeof(msg) - c, "%c (%u parameters)",
+              final, idx >= 0 ? 1 : term->vt.params.idx);
     return msg;
 }
 

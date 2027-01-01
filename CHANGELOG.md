@@ -74,7 +74,23 @@
 
 ## Unreleased
 ### Added
+
+* `gamma-correct-blending` can now be set to `disabled`, `gamma22` and
+  `srgb`, in addition to a boolean value. All _"yes"_ like boolean
+  values map to `gamma22`. Use `srgb` if your compositor uses the sRGB
+  piece-wise decode/encode function, rather than the more common gamma
+  2.2 function.
+
+
 ### Changed
+
+* Default value of `security.osc52` from `enabled` to `disabled`
+  ([#1867][1867]+[#2539][2539]).
+
+[1867]: https://codeberg.org/dnkl/foot/issues/1867
+[2539]: https://codeberg.org/dnkl/foot/issues/2539
+
+
 ### Deprecated
 ### Removed
 ### Fixed
@@ -83,8 +99,15 @@
   if sent in very quick succession (for this to work correctly, **make
   sure `desktop-notifications.command` has `--print-id`**)
   ([#2472][2472]).
+* Long CSD titles overlapping the CSD buttons. Now the title is
+  truncated instead.
+* Shaped graphemes resulting in multiple glyphs not rendered correctly
+  ([#2536][2536]).
+* Crash when failing to load the configuration due to an invalid key
+  combo.
 
 [2472]: https://codeberg.org/dnkl/foot/issues/2472
+[2536]: https://codeberg.org/dnkl/foot/issues/2536
 
 
 ### Security

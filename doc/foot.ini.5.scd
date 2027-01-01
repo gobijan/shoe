@@ -201,7 +201,7 @@ empty string to be set, but it must be quoted: *KEY=""*
 	Default: _unset_
 
 *gamma-correct-blending*
-	Boolean. When enabled, foot will do gamma-correct blending in
+	Boolean-like. When enabled, foot will do gamma-correct blending in
 	linear color space. This is how font glyphs are supposed to be
 	rendered, but since nearly no applications or toolkits are doing
 	it on Linux, the result may not look like you are used to.
@@ -230,6 +230,16 @@ empty string to be set, but it must be quoted: *KEY=""*
 	prefer speed (throughput and input latency) over accurate colors,
 	you can force 8-bit color channels by setting
 	*tweak.surface-bit-depth=8-bit*.
+	
+	Non-boolean values also accepted:
+		- *disabled*: same as *no*/*false*/*off*/*0*
+		- *gamma22*: decode using the gamma 2.2 function, same as *yes*/*true*/*on*/*1*
+		- *srgb*: decode using the sRGB piece-wise function
+	
+	The default (when enabled) is to decode with the gamma 2.2
+	function. This matches what most compositors do. In case your
+	compositor instead uses the sRGB piece-wise function, you can set
+	*gamma-correct-blending=srgb*.
 	
 	Default: _no_.
 
@@ -513,7 +523,6 @@ Note: do not set *TERM* here; use the *term* option in the main
 # SECTION: security
 
 *osc52*
-
 	Whether OSC-52 (clipboard access) is enabled or disabled. One of
 	*disabled*, *copy-enabled*, *paste-enabled* or *enabled*.
 	
@@ -534,7 +543,7 @@ Note: do not set *TERM* here; use the *term* option in the main
 	- *enabled*: all applications have full access to the host
 	  clipboard. This is the default.
 	
-	Default: _enabled_
+	Default: _disabled_
 
 
 # SECTION: bell

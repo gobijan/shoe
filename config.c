@@ -1467,8 +1467,54 @@ parse_section_main(struct context *ctx)
         return true;
     }
 
-    else if (streq(key, "gamma-correct-blending"))
-        return value_to_bool(ctx, &conf->gamma_correct);
+    else if (streq(key, "gamma-correct-blending")) {
+        enum {
+            BOOL_ON,
+            BOOL_TRUE,
+            BOOL_YES,
+            BOOL_ONE,
+            BOOL_OFF,
+            BOOL_FALSE,
+            BOOL_NO,
+            BOOL_ZERO,
+            DISABLED,
+            GAMMA22,
+            SRGB,
+        } yes_or_no_or_gamma_correct;
+        if (!value_to_enum(
+            ctx,
+            (const char *[]){"on", "true", "yes", "1", "off", "false", "no", "0",
+                             "disabled", "gamma22", "srgb", NULL},
+            (int *)&yes_or_no_or_gamma_correct))
+        {
+            return false;
+        }
+
+        switch (yes_or_no_or_gamma_correct) {
+        case SRGB:
+            conf->gamma_correct = GAMMA_CORRECT_SRGB;
+            return true;
+
+        case BOOL_ON:
+        case BOOL_TRUE:
+        case BOOL_YES:
+        case BOOL_ONE:
+        case GAMMA22:
+            conf->gamma_correct = GAMMA_CORRECT_GAMMA22;
+            return true;
+
+        case BOOL_OFF:
+        case BOOL_FALSE:
+        case BOOL_NO:
+        case BOOL_ZERO:
+        case DISABLED:
+            conf->gamma_correct = GAMMA_CORRECT_DISABLED;
+            return true;
+        };
+
+        BUG("unmapped gamma-correct value: %s", ctx->value);
+        return false;
+    }
 
     else if (streq(key, "initial-color-theme")) {
         _Static_assert(
@@ -2315,11 +2361,7 @@ value_to_key_combos(struct context *ctx, int action,
         new_combo->action = action;
         new_combo->aux = *aux;
         new_combo->aux.master_copy = idx == 0;
-#if 0
-        new_combo->aux.type = BINDING_AUX_PIPE;
-        new_combo->aux.master_copy = idx == 0;
-        new_combo->aux.pipe = *argv;
-#endif
+        aux->master_copy = false;  /* Transferred to new_combo */
         memset(&new_combo->modifiers, 0, sizeof(new_combo->modifiers));
         new_combo->path = ctx->path;
         new_combo->lineno = ctx->lineno;
@@ -3111,7 +3153,7 @@ parse_section_text_bindings(struct context *ctx)
     if (!value_to_key_combos(ctx, BIND_ACTION_TEXT_BINDING, &aux,
                              &conf->bindings.key, KEY_BINDING))
     {
-        /* Do *not* free(data) - it is handled by value_to_key_combos() */
+        free_binding_aux(&aux);
         return false;
     }
 
@@ -3903,10 +3945,10 @@ config_load(struct config *conf, const char *conf_path,
         .underline_thickness = {.pt = 0., .px = -1},
         .strikeout_thickness = {.pt = 0., .px = -1},
         .dpi_aware = false,
-        .gamma_correct = false,
+        .gamma_correct = GAMMA_CORRECT_DISABLED,
         .uppercase_regex_insert = true,
         .security = {
-            .osc52 = OSC52_ENABLED,
+            .osc52 = OSC52_DISABLED,
         },
         .bell = {
             .urgent = false,
